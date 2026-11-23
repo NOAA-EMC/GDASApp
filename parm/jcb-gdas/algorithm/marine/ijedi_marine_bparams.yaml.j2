@@ -94,8 +94,8 @@ background error stddev:
   # T/S settings of soca_diagb.yaml.j2 (fitted to the coupled-ensemble spread with the
   # climatology above for the dynamic component, inflated to match the ADT background error
   # through the steric balance). Without the climatology the dynamic component is roughly 2x
-  # too strong. The soca_diagb sea-ice extras (fracHi/fracHs, sigHi/sigHs, max aice/hi, min
-  # aice, rmax clip) are not ported: they serve the freeboard obs, not used with i-jedi yet.
+  # too strong. The sea-ice settings are those of soca_diagb.yaml.j2 as well (see there for
+  # the rationale of the fractional hi/hs static B and of the rmax clip).
   vertical e-folding scale dynamic: 1500.0
   vertical e-folding scale static: 300.0
   stencil growth iterations: 100
@@ -113,7 +113,21 @@ background error stddev:
     sigT: 0.134
     sigS: 0.0312
     sigSic: 0.02
+    # hi and hs: sigma = max(frac * |background|, sigX)
+    sigHi: 0.0
+    sigHs: 0.05
+    fracHi: 0.2
+    fracHs: 0.5
   max ssh: 0.0   # Zero out sigb ssh: use the steric height as a strong constraint
+  max aice: 0.5
+  max hi: 0.5    # Absolute ceiling on sigb hi: the rmax clip only bounds the hi/hs ratio
+  min aice: 0.1  # hi/aice and hs/aice are undefined below this: no sigb, no stencil contribution
+  # Densities of the rmax -> qmax conversion (as the freeboard operators) and the maximum
+  # freeboard-induced delta_hi/delta_hs increment ratio
+  rho ice: 917.0
+  rho snow: 330.0
+  rho water: 1026.0
+  rmax: 8.0
   min depth: 100.0
   vertical bin size: 1.0
   output:

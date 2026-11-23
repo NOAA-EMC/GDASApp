@@ -8,6 +8,7 @@
 #include "gdas_marine_postprocess_ice.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <unordered_set>
 #include <utility>
@@ -93,6 +94,12 @@ PostProcessIce::PostProcessIce(const atlas::FunctionSpace & fspace,
   if (params_.itd.value().hicat.value().size() != ncat_ + 1) {
     throw eckit::UserError(
       "PostProcessIce: itd.category bounds must have length ncat+1", Here());
+  }
+  const std::string & concIncr = params_.concentrationIncrement.value();
+  if (concIncr != "keep thickness" && concIncr != "keep volume") {
+    throw eckit::UserError(
+      "PostProcessIce: concentration increment must be `keep thickness` or "
+      "`keep volume`", Here());
   }
 
   // Build a global lat/lon KDTree across all ranks. Payload is the 1-based
@@ -207,6 +214,17 @@ atlas::FieldSet PostProcessIce::run(atlas::FieldSet & pproc,
   for (size_t jnode = 0; jnode < field_size; ++jnode) {
     bg_aice[jnode] = totalAice(bg_aice_cat, jnode);
   }
+  // Background remnants: cells with 0 < bg aice < `min background aice` are
+  // treated as ice-free in the per-cell pass (and in the new-ice mask).
+  const double min_bg_aice = params_.lowConcentration.value().minBackgroundAice.value();
+  std::vector<std::uint8_t> bg_remnant(field_size, 0);
+  for (size_t jnode = 0; jnode < field_size; ++jnode) {
+    if (bg_aice[jnode] > icephysics::Constants::puny && bg_aice[jnode] < min_bg_aice) {
+      bg_remnant[jnode] = 1;
+    }
+  }
+  std::size_t remnant_reseeded = 0;
+  std::size_t remnant_removed  = 0;
 
   // Analysis fields. The user lists which ice-related variables are actually
   // produced by the DA in `params_.analysisVars`. We resolve each of the three
@@ -250,6 +268,38 @@ atlas::FieldSet PostProcessIce::run(atlas::FieldSet & pproc,
     const auto v = atlas::array::make_view<double, 2>(
         anfields.field("sea_ice_area_fraction"));
     for (size_t jn = 0; jn < field_size; ++jn) a_aice_vec[jn] = v(jn, 0);
+  }
+  // no ice over warm water (aice = 0 takes the ICE2NOICE path below)
+  if (params_.maxSstIce.value() != boost::none) {
+    const double maxSst = *params_.maxSstIce.value();
+    if (!anfields.has("sea_water_potential_temperature")) {
+      throw eckit::UserError("PostProcessIce: `max sst for ice` needs "
+                             "sea_water_potential_temperature in the analysis state", Here());
+    }
+    const auto sst = atlas::array::make_view<double, 2>(
+        anfields.field("sea_water_potential_temperature"));
+    const auto ghost = atlas::array::make_view<int, 1>(fs_.ghost());
+    std::size_t nRemoved = 0;
+    double areaRemoved = 0.0;
+    double sstMaxRemoved = -1.0e30;
+    for (size_t jn = 0; jn < field_size; ++jn) {
+      if (a_aice_vec[jn] > 0.0 && sst(jn, 0) > maxSst && mask_(jn, 0) != 0.0) {
+        if (!ghost(jn)) {
+          ++nRemoved;
+          areaRemoved += a_aice_vec[jn];
+          sstMaxRemoved = std::max(sstMaxRemoved, sst(jn, 0));
+        }
+        a_aice_vec[jn] = 0.0;
+      }
+    }
+    const auto & comm = comm_;
+    comm.allReduceInPlace(nRemoved, eckit::mpi::sum());
+    comm.allReduceInPlace(areaRemoved, eckit::mpi::sum());
+    comm.allReduceInPlace(sstMaxRemoved, eckit::mpi::max());
+    oops::Log::info() << "PostProcessIce: removed ice over water warmer than " << maxSst
+                      << " C at " << nRemoved << " cells (sum of concentrations " << areaRemoved;
+    if (nRemoved > 0) oops::Log::info() << ", warmest " << sstMaxRemoved << " C";
+    oops::Log::info() << ")" << std::endl;
   }
   if (has_hice_th) {
     const auto v = atlas::array::make_view<double, 2>(
@@ -315,7 +365,15 @@ atlas::FieldSet PostProcessIce::run(atlas::FieldSet & pproc,
 
   const double hsnow_max        = snowParams.hsnowMax.value();
   const double hitot_min        = params_.hitotMin.value();
+  const double hitot_max        = params_.hitotMax.value();  // 0: no cap
   const double min_aice_output  = params_.minAiceOutput.value();
+  const std::string & conc_incr = params_.concentrationIncrement.value();
+  const bool keep_volume        = (conc_incr == "keep volume");
+  const auto & lowConc          = params_.lowConcentration.value();
+  const double low_conc_aice    = lowConc.maxAice.value();       // 0: no cap
+  const double low_conc_hmax    = lowConc.maxThickness.value();
+  std::size_t low_conc_capped   = 0;
+  double      low_conc_max_h    = 0.0;
   const std::size_t seedK = static_cast<std::size_t>(
       params_.thermo.value().seedSearchK.value());
 
@@ -367,9 +425,17 @@ atlas::FieldSet PostProcessIce::run(atlas::FieldSet & pproc,
       a_aice_vec[jnode] = 0.0;
     }
 
-    const double ai_bg = bg_aice[jnode];
+    const bool   isRemnant = bg_remnant[jnode];
+    const double ai_bg = isRemnant ? 0.0 : bg_aice[jnode];
     const double ai_an = a_aice_vec[jnode];
     const bool   isLand = (mask_(jnode, 0) == 0.0);
+    if (isRemnant) {
+      if (isLand || ai_an <= icephysics::Constants::puny) {
+        ++remnant_removed;
+      } else {
+        ++remnant_reseeded;
+      }
+    }
 
     // -------------------- Case 1: LAND or ICE2NOICE -----------------------
     // Both cases zero all per-cat ice on output. PostProcessIce does not
@@ -396,12 +462,14 @@ atlas::FieldSet PostProcessIce::run(atlas::FieldSet & pproc,
     if (noice2ice) {
       // Seed by putting all ice in cat 0; the ITD rebin will spread it.
       // Pick vtot_target in this order:
-      //   1. analysis a_hice when positive (most informative);
+      //   1. analysis a_hice when positive (most informative), except on
+      //      background remnants, whose analysis hice is the remnant's own
+      //      (unphysical) thickness;
       //   2. KDTree donor mean hice when available;
       //   3. hitot_min * ai_an as a floor.
       // The donor-mean Tsfc is also needed for the thermo seed pass;
       // that's computed there, not here.
-      double hice_seed = a_hice_vec[jnode];
+      double hice_seed = isRemnant ? 0.0 : a_hice_vec[jnode];
       if (hice_seed <= 0.0) {
         double Tsfc_donor, hice_donor;
         const bool foundDonor = donorMeanIce(jnode, seedK, donorCache,
@@ -409,6 +477,7 @@ atlas::FieldSet PostProcessIce::run(atlas::FieldSet & pproc,
         hice_seed = (foundDonor && hice_donor > hitot_min)
                         ? hice_donor : hitot_min;
       }
+      if (hitot_max > 0.0) hice_seed = std::min(hice_seed, std::max(hitot_max, hitot_min));
       vtot_target = hice_seed * ai_an;
       for (std::size_t k = 0; k < ncat_; ++k) {
         new_aice_cat[k](jnode, 0) = (k == 0) ? ai_an : 0.0;
@@ -417,9 +486,15 @@ atlas::FieldSet PostProcessIce::run(atlas::FieldSet & pproc,
       }
     } else {
       // ICE2ICE: alpha-rescale per-cat from background to hit a_aice. The
-      // rebin (if enabled) then corrects ice volume toward analysis
-      // hice * a_aice; trust the analysis hice unconditionally rather than
-      // blending with the rescaled background volume.
+      // volume target depends on `concentration increment` (the rebin, when
+      // enabled, then drives the categories to it):
+      //   keep thickness: target = analysis hice * a_aice;
+      //   keep volume:    target = background volume plus the analysis
+      //                   thickness increment over the analysis area.
+      // When the DA analyses `sea_ice_volume`, both give the analysed volume.
+      double v_bg = 0.0;
+      for (std::size_t k = 0; k < ncat_; ++k) v_bg += bg_vice_cat[k](jnode, 0);
+      const double h_bg = v_bg / ai_bg;
       const double alpha = ai_an / ai_bg;
       for (std::size_t k = 0; k < ncat_; ++k) {
         new_aice_cat[k](jnode, 0) = alpha * bg_aice_cat[k](jnode, 0);
@@ -428,7 +503,20 @@ atlas::FieldSet PostProcessIce::run(atlas::FieldSet & pproc,
         // pass doesn't see stale background snow.
         new_vsno_cat[k](jnode, 0) = 0.0;
       }
-      vtot_target = a_hice_vec[jnode] * ai_an;
+      vtot_target = (keep_volume && !has_hice_vol)
+                        ? v_bg + ai_an * (a_hice_vec[jnode] - h_bg)
+                        : a_hice_vec[jnode] * ai_an;
+      vtot_target = std::max(vtot_target, 0.0);
+
+      // Low-concentration thickness cap: CICE leaves thick remnants on cells
+      // with ~1e-3 concentration, which any of the rules above would carry
+      // (or, with keep volume, create) on the analysis area.
+      if (low_conc_aice > 0.0 && std::min(ai_bg, ai_an) < low_conc_aice &&
+          vtot_target > low_conc_hmax * ai_an) {
+        low_conc_max_h = std::max(low_conc_max_h, vtot_target / ai_an);
+        vtot_target = low_conc_hmax * ai_an;
+        ++low_conc_capped;
+      }
     }
 
     // -------------------- ITD rebin ---------------------------------------
@@ -467,8 +555,10 @@ atlas::FieldSet PostProcessIce::run(atlas::FieldSet & pproc,
       // Target cell-mean snow thickness:
       //   * use analysis hsno when available;
       //   * fall back to background cell-mean.
-      double hsn_target = a_hsno_vec[jnode];
-      if (hsn_target <= 0.0) {
+      // Background remnants are re-seeded like NOICE2ICE cells, without snow
+      // (their analysis hsno is the remnant's own).
+      double hsn_target = isRemnant ? 0.0 : a_hsno_vec[jnode];
+      if (!isRemnant && hsn_target <= 0.0) {
         // Recover from background.
         double bg_vsno_sum = 0.0;
         for (size_t icat = 0; icat < ncat_; ++icat) {
@@ -558,6 +648,10 @@ atlas::FieldSet PostProcessIce::run(atlas::FieldSet & pproc,
   diagComm.allReduceInPlace(freeboard_failures,        eckit::mpi::sum());
   diagComm.allReduceInPlace(bin_clip_slots,            eckit::mpi::sum());
   diagComm.allReduceInPlace(bin_clip_max_abs_dh,       eckit::mpi::max());
+  diagComm.allReduceInPlace(remnant_reseeded,          eckit::mpi::sum());
+  diagComm.allReduceInPlace(remnant_removed,           eckit::mpi::sum());
+  diagComm.allReduceInPlace(low_conc_capped,           eckit::mpi::sum());
+  diagComm.allReduceInPlace(low_conc_max_h,            eckit::mpi::max());
 
   if (do_rebin) {
     oops::Log::info() << "PostProcessIce: ITD rebin visited "
@@ -571,6 +665,19 @@ atlas::FieldSet PostProcessIce::run(atlas::FieldSet & pproc,
                         << "catches any resulting out-of-bin hi."
                         << std::endl;
     }
+  }
+  if (remnant_reseeded + remnant_removed > 0) {
+    oops::Log::info() << "PostProcessIce: " << remnant_reseeded + remnant_removed
+                      << " background cells below min background aice ("
+                      << min_bg_aice << ") treated as ice-free: "
+                      << remnant_reseeded << " re-seeded from the analysis, "
+                      << remnant_removed << " removed." << std::endl;
+  }
+  if (low_conc_capped > 0) {
+    oops::Log::info() << "PostProcessIce: low-concentration thickness cap ("
+                      << low_conc_hmax << " m) fired on " << low_conc_capped
+                      << " cells; max thickness before the cap = "
+                      << low_conc_max_h << " m." << std::endl;
   }
   if (do_freeboard && freeboard_failures > 0) {
     oops::Log::info() << "PostProcessIce: freeboard enforcement failed at "
@@ -595,7 +702,7 @@ atlas::FieldSet PostProcessIce::run(atlas::FieldSet & pproc,
   newIce.data.assign(field_size * ncat_, 0);
   for (std::size_t jnode = 0; jnode < field_size; ++jnode) {
     for (std::size_t k = 0; k < ncat_; ++k) {
-      const bool wasZero = (bg_aice_cat[k](jnode, 0) == 0.0);
+      const bool wasZero = bg_remnant[jnode] || (bg_aice_cat[k](jnode, 0) == 0.0);
       const bool nowPos  = (new_aice_cat[k](jnode, 0) > 0.0);
       if (wasZero && nowPos) {
         newIce.data[jnode * ncat_ + k] = 1;
@@ -712,9 +819,11 @@ void PostProcessIce::applyThermoStage(
     const atlas::FieldSet & fset,
     const std::vector<std::uint8_t> & snowTouched) const {
   const auto & thermoParams = params_.thermo.value();
+  const bool clampTsfc        = thermoParams.clampTsfc.value();
   const bool updateSnowThermo = thermoParams.updateSnowThermo.value();
+  const bool capSurfaceQice   = thermoParams.capSurfaceIceEnthalpy.value();
   const bool resetPonds       = thermoParams.resetPonds.value();
-  if (!updateSnowThermo && !resetPonds) return;
+  if (!clampTsfc && !updateSnowThermo && !capSurfaceQice && !resetPonds) return;
 
   const std::size_t iceLev = params_.ice_lev.value();
   const std::size_t snoLev = params_.sno_lev.value();
@@ -777,15 +886,16 @@ void PostProcessIce::applyThermoStage(
         continue;
       }
 
+      // Tsfcn from prior steps (preserved from background for ICE2ICE,
+      // or donor-seeded by seedNewIce for NOICE2ICE) is the physically
+      // meaningful quantity. Rebuild qsno from Tsfcn, not the other way
+      // round -- back-deriving Tsfcn from a stale bg qsno on cats that
+      // gained snow via redistribution introduces a measurable warm bias.
+      double & T = tsfcCat[k](jnode, 0);
+      if (clampTsfc) T = std::min(maxTsfc, std::max(minTsfc, T));
+
       if (updateSnowThermo) {
         const double vsno = vsnoCat[k](jnode, 0);
-        // Tsfcn from prior steps (preserved from background for ICE2ICE,
-        // or donor-seeded by seedNewIce for NOICE2ICE) is the physically
-        // meaningful quantity. Rebuild qsno from Tsfcn, not the other way
-        // round -- back-deriving Tsfcn from a stale bg qsno on cats that
-        // gained snow via redistribution introduces a measurable warm bias.
-        double & T = tsfcCat[k](jnode, 0);
-        T = std::min(maxTsfc, std::max(minTsfc, T));
         if (vsno > 0.0) {
           const double qsfc = icephysics::snowEnthalpy(T);
           const double qClipped = std::min(qsnoHi, std::max(qsnoLo, qsfc));
@@ -798,14 +908,15 @@ void PostProcessIce::applyThermoStage(
             qsnoCatLev[k][l](jnode, 0) = 0.0;
           }
         }
-        // Cap the surface ice layer enthalpy by iceEnthalpyBL99(Tsfcn, sice).
-        if (T < 0.0) {
-          const double sice = siceCatLev[k][lSurf](jnode, 0);
-          const double sBL  = (sice > 0.0) ? sice : sLayer[lSurf];
-          const double qCap = icephysics::iceEnthalpyBL99(T, sBL);
-          double & qIce = qiceCatLev[k][lSurf](jnode, 0);
-          qIce = std::min(qIce, qCap);
-        }
+      }
+
+      // Cap the surface ice layer enthalpy by iceEnthalpyBL99(Tsfcn, sice).
+      if (capSurfaceQice && T < 0.0) {
+        const double sice = siceCatLev[k][lSurf](jnode, 0);
+        const double sBL  = (sice > 0.0) ? sice : sLayer[lSurf];
+        const double qCap = icephysics::iceEnthalpyBL99(T, sBL);
+        double & qIce = qiceCatLev[k][lSurf](jnode, 0);
+        qIce = std::min(qIce, qCap);
       }
 
       if (resetPonds && snowTouched[jnode * ncat_ + k]) {
@@ -918,10 +1029,20 @@ bool PostProcessIce::donorMeanIce(
   const auto & fs   = fs_;
   const auto gindex = atlas::array::make_view<atlas::gidx_t, 1>(fs.global_index());
   const std::int64_t myG = static_cast<std::int64_t>(gindex(jnode));
+  // Background remnants (below `min background aice`) are never donors.
+  const double minBgAice = params_.lowConcentration.value().minBackgroundAice.value();
 
   atlas::PointLonLat target(lonlat_(jnode, 0), lonlat_(jnode, 1));
   target.normalise();
   auto list = kdTree_.closestPoints(target, K);
+  // Order by distance rounded to 1 m, then global index. On regular grids
+  // mirror neighbours are equidistant, and the KDTree's own order between
+  // them depends on rounding, i.e. on the platform.
+  std::sort(list.begin(), list.end(), [](const auto & a, const auto & b) {
+    const auto da = std::llround(a.distance());
+    const auto db = std::llround(b.distance());
+    return (da != db) ? (da < db) : (a.payload() < b.payload());
+  });
 
   for (const auto & element : list) {
     const std::int64_t g = static_cast<std::int64_t>(element.payload());
@@ -940,7 +1061,7 @@ bool PostProcessIce::donorMeanIce(
         vIceTot   += rec.vicen[k];
       }
     }
-    if (aiceTot <= 0.0) continue;
+    if (aiceTot <= 0.0 || aiceTot < minBgAice) continue;
     Tsfc_mean = tWeighted / aiceTot;
     hice_mean = vIceTot   / aiceTot;
     return true;
@@ -958,8 +1079,11 @@ std::size_t PostProcessIce::seedNewIce(
     std::size_t sno_lev) const {
   const auto & thermoParams = params_.thermo.value();
   const std::size_t K = static_cast<std::size_t>(thermoParams.seedSearchK.value());
-  const double maxTsfc = std::min(thermoParams.maxTsfc.value(), -1e-6);
-  const double minTsfc = thermoParams.minTsfc.value();
+  // The seed must be below 0 C for the enthalpy formulas; the [min, max]
+  // Tsfc clamp applies only when `clamp Tsfc` is on.
+  const bool   clampTsfc = thermoParams.clampTsfc.value();
+  const double maxTsfc = clampTsfc ? std::min(thermoParams.maxTsfc.value(), -1e-6) : -1e-6;
+  const double minTsfc = clampTsfc ? thermoParams.minTsfc.value() : icephysics::Constants::Tmin;
   const double Tfrz    = icephysics::Constants::Tfrz;
 
   auto tsfcCat = ppiCatViews(fset, ncat_, "sea_ice_category", "_surface_temperature");
@@ -985,33 +1109,11 @@ std::size_t PostProcessIce::seedNewIce(
     }
     if (!anyNew) continue;
 
-    // Find the nearest-neighbor donor with any ice. Walk up to K candidates.
-    atlas::PointLonLat target(lonlat_(jnode, 0), lonlat_(jnode, 1));
-    target.normalise();
-    auto list = kdTree_.closestPoints(target, K);
-    const std::int64_t myG = static_cast<std::int64_t>(gindex(jnode));
+    // Nearest donor with ice (same search as the volume seed); fall back to
+    // Tfrz when none is within K.
     double donorTsfc = Tfrz;
-    bool foundDonor = false;
-    for (const auto & element : list) {
-      const std::int64_t g = static_cast<std::int64_t>(element.payload());
-      if (g == myG) continue;
-      auto it = donorCache.find(g);
-      if (it == donorCache.end()) continue;
-      const CatRecord & rec = it->second;
-      if (rec.mask == 0.0) continue;
-      double aiceTot = 0.0;
-      double tWeighted = 0.0;
-      for (std::size_t k = 0; k < ncat_; ++k) {
-        if (rec.aicen[k] > 0.0) {
-          aiceTot   += rec.aicen[k];
-          tWeighted += rec.aicen[k] * rec.Tsfcn[k];
-        }
-      }
-      if (aiceTot <= 0.0) continue;
-      donorTsfc = tWeighted / aiceTot;
-      foundDonor = true;
-      break;
-    }
+    double donorHice = 0.0;
+    const bool foundDonor = donorMeanIce(jnode, K, donorCache, donorTsfc, donorHice);
     if (!foundDonor) ++fallbackCount;
 
     const double Tseed = std::min(maxTsfc, std::max(minTsfc, donorTsfc));

@@ -145,6 +145,9 @@ class MarineIncrHandler : public oops::Application {
       oops::Log::debug() << "========= after appending variables:" << std::endl;
       oops::Log::debug() << dx << std::endl;
 
+      // Zero the requested variables, including those that are also increment variables
+      setToZero(zeroVars, dx);
+
       // Cut to a custom precision
       if (fullConfig.has("increment precision")) {
         cutPrecision(dx, eckit::LocalConfiguration(fullConfig, "increment precision"));
@@ -193,7 +196,8 @@ class MarineIncrHandler : public oops::Application {
   std::string appname() const override {return "gdasapp::MarineIncrHandler";}
 
   // ---------------------------------------------------------------------------
-  /// Increment on outputVars: the input increment plus the layer thicknesses, zero elsewhere.
+  /// Increment on outputVars: the input increment plus the layer thicknesses, zero elsewhere
+  /// (the "set increment variables to zero" are zeroed afterwards, by setToZero).
   static Increment_ appendVariables(const Geometry_ & geom, const util::DateTime & date,
                                     const Increment_ & dxIn, const Increment_ & layerThickness,
                                     const oops::Variables & outputVars) {
@@ -262,6 +266,24 @@ class MarineIncrHandler : public oops::Application {
     dx.fromFieldSet(dxFs);
     oops::Log::debug() << "-------------------- increment with rotated vector fields: " << std::endl;
     oops::Log::debug() << dx << std::endl;
+  }
+
+  /// Sets the increment of the variables zeroVars to zero (as soca PostProcIncr::setToZero).
+  static void setToZero(const oops::Variables & zeroVars, Increment_ & dx) {
+    oops::Log::info() << "==========================================" << std::endl;
+    if (zeroVars.size() == 0) {
+      oops::Log::info() << "======      no variables to set to 0.0" << std::endl;
+      return;
+    }
+    oops::Log::info() << "======      Set specified increment variables to 0.0" << std::endl;
+    atlas::FieldSet dxFs;
+    dx.toFieldSet(dxFs);
+    for (const auto & var : zeroVars) {
+      ASSERT(dxFs.has(var.name()));
+      oops::Log::info() << "setting " << var.name() << " to 0" << std::endl;
+      atlas::array::make_view<double, 2>(dxFs[var.name()]).assign(0.0);
+    }
+    dx.fromFieldSet(dxFs);
   }
 
   /// Copies the fields of src into the fields of the same name in dst.

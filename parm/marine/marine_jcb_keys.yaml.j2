@@ -78,9 +78,9 @@ marine_ijedi_nz: '{{MOM6_LEVS}}'
 marine_ijedi_layout_x: {{ layout_marine_ijedi_x | default(1, true) }}
 marine_ijedi_layout_y: {{ layout_marine_ijedi_y | default(1, true) }}
 
-# i-jedi ocean state variables (B-matrix calibration) and the file-variable name map used for
-# writing (increment, analysis, B stddev); the sea-ice names are soca's, so the soca increment
-# post-processing reads the i-jedi increment
+# i-jedi ocean state variables (B-matrix calibration) and the map from the JEDI variable names to
+# the MOM6/CICE file variable names used to write the increment, analysis and B stddev (the same
+# file names as the soca io: Temp, Salt, ave_ssh, aice_h, hi_div_aice_h, hs_div_aice_h)
 marine_ijedi_state_variables: ['sea_water_salinity', 'sea_water_potential_temperature',
                                'sea_surface_height_above_geoid']
 marine_ijedi_field_io_names:

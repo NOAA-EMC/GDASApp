@@ -33,7 +33,9 @@
 
 #include "gdas_marine_climatology.h"
 #include "gdas_marine_mesh.h"
+#include "gdas_marine_ocean_utils.h"
 #include "gdas_marine_read_nc_interp.h"
+#include "gdas_marine_stddev_utils.h"
 
 namespace gdasapp {
 
@@ -226,8 +228,9 @@ class MarineBParams : public oops::Application {
 
   // Parametric background error stddev, a port of soca's SocaDiagB (utils/soca/diagb): the
   // variance of the background over a 1-ring mesh stencil, grown by repeated local averaging of
-  // the first two moments, tapered in depth (GC99) and added to a static part. The stencil and
-  // the averaging follow gdas_soca_diagb.h exactly, so that soca gives identical results.
+  // the first two moments, tapered in depth (GC99) and added to a static part. The stencil, the
+  // averaging and the sea-ice treatment follow gdas_soca_diagb.h, with the helpers of
+  // gdas_marine_stddev_utils.h, so that soca gives identical results.
   void backgroundErrorStddev(const Geometry_ & geom, const util::DateTime & date,
                              const eckit::Configuration & conf) const {
     const oops::Variables vars(conf.getStringVector("variables"));
@@ -235,12 +238,25 @@ class MarineBParams : public oops::Application {
                                             "sea_water_cell_thickness");
     const int niter = conf.getInt("stencil growth iterations", 2);
     const double vertBinSize = conf.getDouble("vertical bin size", 1.0);
+    const double depthMin = conf.getDouble("min depth", 500.0);
     const double efoldRatio = conf.getDouble("min efold depth ratio", 3.0);
     const double rescaleDyna = conf.getDouble("rescale dynamic", 1.0);
     const double rescaleStatic = conf.getDouble("rescale static", 1.0);
     const double efoldDyna = conf.getDouble("vertical e-folding scale dynamic", 300.0);
     const double efoldStatic = conf.getDouble("vertical e-folding scale static", 300.0);
     const double sshMax = conf.getDouble("max ssh", 0.0);
+    // Sea-ice caps and concentration floor (as SocaDiagB): the stddev of aice and hi is capped
+    // at `max aice` and `max hi`; hi and hs (hi/aice and hs/aice, undefined as aice -> 0) get no
+    // stddev and stay out of the stencils where the background aice is below `min aice`.
+    const double aiceMax = conf.getDouble("max aice", std::numeric_limits<double>::max());
+    const double hiMax = conf.getDouble("max hi", std::numeric_limits<double>::max());
+    const double minAice = conf.getDouble("min aice", 0.0);
+    // Clip of the sigma_hi^2/sigma_hs^2 ratio implied by a maximum freeboard-increment ratio
+    // rmax (gdas_soca_diagb_utils.h ConfigD)
+    const double rmax = conf.getDouble("rmax", 3.0);
+    const double rhoIce = conf.getDouble("rho ice", 917.0);
+    const double rhoSnow = conf.getDouble("rho snow", 330.0);
+    const double rhoWater = conf.getDouble("rho water", 1025.0);
     // Deep floor for T/S (as SocaDiagB): sigma = sqrt(sigma^2 + (w(z) * floor)^2), w ramping
     // smoothly from 0 at depth - transition to 1 at depth. Zero floors (the default) keep the
     // previous behaviour.
@@ -249,11 +265,18 @@ class MarineBParams : public oops::Application {
       {"sea_water_salinity", conf.getDouble("deep floor.sigS", 0.0)}};
     const double deepFloorDepth = conf.getDouble("deep floor.depth", 1000.0);
     const double deepFloorTransition = conf.getDouble("deep floor.transition", 500.0);
+    // Static stddev; for hi and hs, frac * |background| floored by sigHi/sigHs when the
+    // fraction is non-zero (SocaDiagB)
     const eckit::LocalConfiguration staticSigConf(conf, "static sig B");
     const std::map<std::string, double> staticSig = {
       {"sea_water_potential_temperature", staticSigConf.getDouble("sigT", 0.5)},
       {"sea_water_salinity", staticSigConf.getDouble("sigS", 0.1)},
-      {"sea_ice_area_fraction", staticSigConf.getDouble("sigSic", 0.01)}};
+      {"sea_ice_area_fraction", staticSigConf.getDouble("sigSic", 0.01)},
+      {"sea_ice_thickness", staticSigConf.getDouble("sigHi", 0.1)},
+      {"sea_ice_snow_thickness", staticSigConf.getDouble("sigHs", 0.01)}};
+    const std::map<std::string, double> staticFrac = {
+      {"sea_ice_thickness", staticSigConf.getDouble("fracHi", 0.0)},
+      {"sea_ice_snow_thickness", staticSigConf.getDouble("fracHs", 0.0)}};
 
     const State_ xb(geom, eckit::LocalConfiguration(conf, "background"));
 
@@ -278,40 +301,53 @@ class MarineBParams : public oops::Application {
       climatologyTS(geom, date, eckit::LocalConfiguration(conf, "climatology"), bkg);
     }
     nodeColumns.haloExchange(bkg[hVar]);
-    const auto h = atlas::array::make_view<double, 2>(bkg[hVar]);
+    const auto h = atlas::array::make_view<const double, 2>(bkg[hVar]);
     const atlas::idx_t nnodes = h.shape(0);
     const atlas::idx_t nz = h.shape(1);
     ASSERT(nnodes == nodeColumns.size());
 
-    // Layer-centre depth and bathymetry (gdas_soca_utils.h::computeDepthAndBathymetry)
-    std::vector<double> depth(nnodes * nz), bathy(nnodes, 0.0);
-    for (atlas::idx_t jnode = 0; jnode < nnodes; ++jnode) {
-      depth[jnode * nz] = 0.5 * h(jnode, 0);
-      for (atlas::idx_t jlev = 1; jlev < nz; ++jlev) {
-        depth[jnode * nz + jlev] = depth[jnode * nz + jlev - 1]
-                                   + 0.5 * (h(jnode, jlev - 1) + h(jnode, jlev));
-      }
-      for (atlas::idx_t jlev = 0; jlev < nz; ++jlev) bathy[jnode] += h(jnode, jlev);
-    }
+    // Layer-centre depth and bathymetry
+    atlas::array::ArrayT<double> depthArray(nnodes, nz), bathyArray(nnodes, 1);
+    auto depthView = atlas::array::make_view<double, 2>(depthArray);
+    auto bathyView = atlas::array::make_view<double, 2>(bathyArray);
+    gdasapp::utils::computeDepthAndBathymetry(atlas::array::make_view<double, 2>(bkg[hVar]),
+                                              depthView, bathyView);
+    const auto depth = atlas::array::make_view<const double, 2>(depthArray);
+    const auto bathy = atlas::array::make_view<const double, 2>(bathyArray);
 
-    // 1-ring neighbours (the node itself first), as in get_neighbors_of_node
+    // 1-ring neighbours (the node itself first)
     std::vector<std::vector<int>> neighbours(nnodes);
     for (atlas::idx_t jnode = 0; jnode < nnodes; ++jnode) {
-      neighbours[jnode].push_back(jnode);
-      if (jnode >= mesh.nodes().size()) continue;
-      for (atlas::idx_t ie = 0; ie < node2edge.cols(jnode); ++ie) {
-        const atlas::idx_t edge = node2edge(jnode, ie);
-        const int node0 = edge2node(edge, 0);
-        const int node1 = edge2node(edge, 1);
-        neighbours[jnode].push_back(jnode != node0 ? node0 : node1);
+      neighbours[jnode] = gdasapp::marine::get_neighbors_of_node(mesh, node2edge, edge2node, jnode);
+    }
+
+    // Sea-ice concentration floor (SocaDiagB step 7a): mask of the nodes where hi and hs are
+    // defined. aice itself is left unmasked, so the analysis can still move the ice edge.
+    const std::string aiceVar = "sea_ice_area_fraction";
+    const bool hasAice = vars.has(aiceVar);
+    const bool useAiceFloor = hasAice && minAice > 0.0;
+    const std::vector<int> noMask;
+    std::vector<int> aiceMask;
+    if (hasAice) nodeColumns.haloExchange(bkg[aiceVar]);
+    if (useAiceFloor) {
+      const auto aiceBkg = atlas::array::make_view<const double, 2>(bkg[aiceVar]);
+      aiceMask.assign(nnodes, 0);
+      for (atlas::idx_t jnode = 0; jnode < nnodes; ++jnode) {
+        aiceMask[jnode] = aiceBkg(jnode, 0) >= minAice ? 1 : 0;
       }
     }
 
     Increment_ stddev(geom, vars, date);
+    atlas::FieldSet stddevFs;
+    stddev.toFieldSet(stddevFs);
     for (const auto & var : vars) {
       const std::string name = var.name();
+      const bool isIceVar = name == aiceVar || name == "sea_ice_thickness"
+                            || name == "sea_ice_snow_thickness";
+      const bool isRatioIceVar = name == "sea_ice_thickness" || name == "sea_ice_snow_thickness";
+      const std::vector<int> & varMask = (useAiceFloor && isRatioIceVar) ? aiceMask : noMask;
       const atlas::Field xbField = bkg[name];
-      const auto xbView = atlas::array::make_view<double, 2>(xbField);
+      const auto xbView = atlas::array::make_view<const double, 2>(xbField);
       atlas::Field sumField = xbField.clone();
       atlas::Field sum2Field = xbField.clone();
       auto sum = atlas::array::make_view<double, 2>(sumField);
@@ -328,13 +364,15 @@ class MarineBParams : public oops::Application {
           nodeColumns.haloExchange(sum2Field);
           const atlas::Field sumCopyField = sumField.clone();
           const atlas::Field sum2CopyField = sum2Field.clone();
-          const auto sumCopy = atlas::array::make_view<double, 2>(sumCopyField);
-          const auto sum2Copy = atlas::array::make_view<double, 2>(sum2CopyField);
+          const auto sumCopy = atlas::array::make_view<const double, 2>(sumCopyField);
+          const auto sum2Copy = atlas::array::make_view<const double, 2>(sum2CopyField);
           for (atlas::idx_t jlev = 0; jlev < xbField.shape(1); ++jlev) {
             for (atlas::idx_t jnode = 0; jnode < nnodes; ++jnode) {
               if (ghost(jnode) > 0) continue;
-              localMean(jnode, jlev, neighbours[jnode], h, depth, nz, vertBinSize, sumCopy, sum);
-              localMean(jnode, jlev, neighbours[jnode], h, depth, nz, vertBinSize, sum2Copy, sum2);
+              gdasapp::marine::localMean(jnode, jlev, neighbours[jnode], h, sumCopy, sum, depth,
+                                         vertBinSize, depthMin, varMask);
+              gdasapp::marine::localMean(jnode, jlev, neighbours[jnode], h, sum2Copy, sum2, depth,
+                                         vertBinSize, depthMin, varMask);
             }
           }
         }
@@ -342,33 +380,57 @@ class MarineBParams : public oops::Application {
         nodeColumns.haloExchange(sum2Field);
       }
 
-      // variance from the moments, kept positive; then stddev, vertical taper and static part
-      atlas::Field outField = stddev.fieldSet()[name];
-      auto out = atlas::array::make_view<double, 2>(outField);
+      // variance from the moments, kept positive; then stddev, vertical taper, static part,
+      // deep floor, caps and the sea-ice concentration floor
+      auto out = atlas::array::make_view<double, 2>(stddevFs[name]);
       const auto sigIt = staticSig.find(name);
       const double sig = sigIt != staticSig.end() ? sigIt->second : 0.0;
+      const auto fracIt = staticFrac.find(name);
+      const double frac = fracIt != staticFrac.end() ? fracIt->second : 0.0;
+      // the static part of the ice variables only applies where there is ice
+      const bool maskStaticByAice = isIceVar && hasAice;
+      const auto aiceBkg = atlas::array::make_view<const double, 2>(
+                             maskStaticByAice ? bkg[aiceVar] : xbField);
+      const auto floorIt = deepFloor.find(name);
+      const double floor = floorIt != deepFloor.end() ? floorIt->second : 0.0;
       for (atlas::idx_t jnode = 0; jnode < nnodes; ++jnode) {
-        for (atlas::idx_t jlev = 0; jlev < outField.shape(1); ++jlev) {
+        for (atlas::idx_t jlev = 0; jlev < out.shape(1); ++jlev) {
           double dyna = std::sqrt(std::max(sum2(jnode, jlev) - sum(jnode, jlev) * sum(jnode, jlev),
                                            1e-10));
-          if (name != hVar && bathy[jnode] > 0.0) {
-            const double z = depth[jnode * nz + jlev];
-            const double dynEfold = localGCScale(bathy[jnode], efoldDyna, efoldRatio);
-            const double statEfold = localGCScale(bathy[jnode], efoldStatic, efoldRatio);
+          if (name != hVar && bathy(jnode, 0) > 0.0) {
+            const double z = depth(jnode, jlev);
+            const double dynEfold = gdasapp::marine::computeLocalGCScale(bathy(jnode, 0),
+                                                                         efoldDyna, efoldRatio);
+            const double statEfold = gdasapp::marine::computeLocalGCScale(bathy(jnode, 0),
+                                                                          efoldStatic, efoldRatio);
             dyna *= rescaleDyna * oops::gc99(z / dynEfold);
-            dyna += rescaleStatic * sig * oops::gc99(z / statEfold);
-            const auto floorIt = deepFloor.find(name);
-            if (floorIt != deepFloor.end() && floorIt->second > 0.0 && h(jnode, jlev) > 0.1) {
-              const double f = floorIt->second * gdasapp::marine::deepFloorWeight(
-                                 z, deepFloorDepth, deepFloorTransition);
+            double stat = frac > 0.0 ? std::max(frac * std::abs(xbView(jnode, jlev)), sig) : sig;
+            stat *= rescaleStatic * oops::gc99(z / statEfold);
+            if (maskStaticByAice && aiceBkg(jnode, jlev) <= 0.0) stat = 0.0;
+            dyna += stat;
+            if (floor > 0.0 && h(jnode, jlev) > 0.1) {
+              const double f = floor * gdasapp::marine::deepFloorWeight(z, deepFloorDepth,
+                                                                        deepFloorTransition);
               dyna = std::sqrt(dyna * dyna + f * f);
             }
             if (name == "sea_surface_height_above_geoid") dyna = std::min(dyna, sshMax);
+            if (name == aiceVar) dyna = std::min(dyna, aiceMax);
+            if (name == "sea_ice_thickness") dyna = std::min(dyna, hiMax);
+            if (useAiceFloor && isRatioIceVar && aiceMask[jnode] == 0) dyna = 0.0;
           }
           out(jnode, jlev) = dyna;
         }
       }
     }
+
+    // Clip of the hi/hs stddev ratio, on the full stddev (SocaDiagB step 9b)
+    if (vars.has("sea_ice_thickness") && vars.has("sea_ice_snow_thickness")) {
+      const double qmax = gdasapp::marine::computeHiHsQmax(rmax, rhoIce, rhoSnow, rhoWater);
+      auto sigmaHi = atlas::array::make_view<double, 2>(stddevFs["sea_ice_thickness"]);
+      auto sigmaHs = atlas::array::make_view<double, 2>(stddevFs["sea_ice_snow_thickness"]);
+      gdasapp::marine::clipHiHsVarianceRatio(sigmaHi, sigmaHs, qmax);
+    }
+    stddev.fromFieldSet(stddevFs);
     stddev.synchronizeFields();
 
     if (conf.has("output geometry")) {
@@ -428,37 +490,6 @@ class MarineBParams : public oops::Application {
     oops::Log::info() << "MarineBParams: T/S from climatology at " << climDate
                       << ": " << w.w1 << " x month " << w.month1 << " + " << w.w2
                       << " x month " << w.month2 << std::endl;
-  }
-
-  // Mean of a moment over the 1-ring neighbours of a node, at one level, as in
-  // gdas_soca_diagb_utils.h::localMean (including its use of the target level for every layer
-  // inside the depth bin)
-  static void localMean(const atlas::idx_t jnode, const atlas::idx_t jlev,
-                        const std::vector<int> & neighbours,
-                        const atlas::array::ArrayView<const double, 2> & h,
-                        const std::vector<double> & depth, const atlas::idx_t nz,
-                        const double vertBinSize,
-                        const atlas::array::ArrayView<const double, 2> & momentCopy,
-                        atlas::array::ArrayView<double, 2> & moment) {
-    const double targetDepth = depth[jnode * nz + jlev];
-    std::vector<double> local;
-    for (atlas::idx_t ll = 0; ll < nz; ++ll) {
-      if (std::abs(h(jnode, ll)) < 0.1) continue;
-      if (std::abs(depth[jnode * nz + ll] - targetDepth) <= vertBinSize * h(jnode, jlev)) {
-        for (const int nn : neighbours) {
-          if (std::abs(h(nn, jlev)) > 0.1) local.push_back(momentCopy(nn, jlev));
-        }
-      }
-    }
-    if (local.size() > 1) {
-      moment(jnode, jlev) = std::accumulate(local.begin(), local.end(), 0.0) / local.size();
-    }
-    if (std::abs(h(jnode, jlev)) <= 0.1) moment(jnode, jlev) = 0.0;
-  }
-
-  // Depth-limited GC99 scale (gdas_soca_diagb_utils.h::computeLocalGCScale)
-  static double localGCScale(const double depth, const double efold, const double minRatio) {
-    return std::min((depth / minRatio) / 0.316, efold / 0.316);
   }
 
   // Reduce the scales to zero around islands too small for the model grid to resolve

@@ -48,7 +48,7 @@ increment:
   io:
     filetype: mom6
     datapath: ./Data/
-    ocn_file: 'ocn.3dvarfgat_pseudo.incr.{{ marine_window_middle_fname }}.nc'
+    ocn_file: 'ocn.{{ marine_final_increment_exp }}.incr.{{ marine_window_middle_fname }}.nc'
     field io names: {{ marine_ijedi_field_io_names }}
 
 output increment:
@@ -86,8 +86,8 @@ qc increment:
     sea_water_potential_temperature: [-2.5, 36.0]
     sea_water_salinity: [0.0, 44.0]
   increment max:
-    steric: 0.5
-  increment stability iterations: 20
+    steric: 1.5
+  increment stability iterations: 0
   min stable density gradient: 1e-4
   # do not test the interface with the massless layers below the bottom, whose values are fills
   skip massless interfaces: true
