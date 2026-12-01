@@ -1,10 +1,15 @@
-datapath: {{ atmosphere_background_path }}
-filetype: cube sphere history
-provider: ufs
-datetime: "{{ atmosphere_background_time_iso }}"
-filenames:
-- {{ atmosphere_variational_history_prefix }}cubed_sphere_grid_atmf006.nc
-- {{ atmosphere_variational_history_prefix }}cubed_sphere_grid_sfcf006.nc
-max allowable geometry difference: 1e-4
-state variables: {{ atmosphere_det_state_variables }}
-field io names: {{ atmosphere_background_field_io_names }}
+{% set background_interval = duration_from_conf(window_length) %}
+states:
+{% for index in range(number_of_background_states | default(2)) %}
+{% set background_time = datetime_from_conf(window_begin) + index * background_interval %}
+- datapath: {{ atmosphere_background_path }}
+  filetype: cube sphere history
+  provider: ufs
+  datetime: "{{ background_time.strftime('%Y-%m-%dT%H:%M:%SZ') }}"
+  filenames:
+  - {{ atmosphere_variational_history_prefix }}cubed_sphere_grid_atmf006.nc
+  - {{ atmosphere_variational_history_prefix }}cubed_sphere_grid_sfcf006.nc
+  max allowable geometry difference: 1e-4
+  state variables: {{ atmosphere_det_state_variables }}
+  field io names: {{ atmosphere_background_field_io_names }}
+{% endfor %}
