@@ -1,8 +1,8 @@
 # Deterministic atmosphere backgrounds, and the ensemble members when running hybrid.
 # Emitted as copy_req list items; also included by the coupled task config.
-{% set background_hours = range(0, (number_of_background_states | default(2)) * assim_freq, assim_freq) | list %}
 {% set increment_background_hour = 6 %}
-{% for hour in (background_hours + [increment_background_hour]) | unique %}
+{% set background_hours = ((IAUFHRS | list) + [increment_background_hour]) | unique | list %}
+{% for hour in background_hours %}
 {% set forecast_hour = '%03d' | format(hour) %}
 - ['{{ COMIN_ATMOS_HISTORY_PREV }}/{{ GPREFIX }}csg_atm.f{{ forecast_hour }}.nc', '{{ DATA }}/bkg/{{ GPREFIX }}cubed_sphere_grid_atmf{{ forecast_hour }}.nc']
 - ['{{ COMIN_ATMOS_HISTORY_PREV }}/{{ GPREFIX }}csg_sfc.f{{ forecast_hour }}.nc', '{{ DATA }}/bkg/{{ GPREFIX }}cubed_sphere_grid_sfcf{{ forecast_hour }}.nc']
@@ -16,8 +16,11 @@
                               '${HH}': previous_cycle | strftime('%H'),
                               '${MEMDIR}': 'mem%03d' | format(imem) }) %}
         {% if LOCALIZATION_TYPE is not defined or LOCALIZATION_TYPE == 'bump' %}
-- ['{{ COM_ATMOS_HISTORY_TMPL | replace_tmpl(tmpl_dict) }}/{{ GPREFIX_ENS }}csg_atm.f006.nc', '{{ DATA }}/ens/{{ 'mem%03d' | format(imem) }}/{{ GPREFIX_ENS }}cubed_sphere_grid_atmf006.nc']
-- ['{{ COM_ATMOS_HISTORY_TMPL | replace_tmpl(tmpl_dict) }}/{{ GPREFIX_ENS }}csg_sfc.f006.nc', '{{ DATA }}/ens/{{ 'mem%03d' | format(imem) }}/{{ GPREFIX_ENS }}cubed_sphere_grid_sfcf006.nc']
+            {% for hour in background_hours %}
+            {% set forecast_hour = '%03d' | format(hour) %}
+- ['{{ COM_ATMOS_HISTORY_TMPL | replace_tmpl(tmpl_dict) }}/{{ GPREFIX_ENS }}csg_atm.f{{ forecast_hour }}.nc', '{{ DATA }}/ens/{{ 'mem%03d' | format(imem) }}/{{ GPREFIX_ENS }}cubed_sphere_grid_atmf{{ forecast_hour }}.nc']
+- ['{{ COM_ATMOS_HISTORY_TMPL | replace_tmpl(tmpl_dict) }}/{{ GPREFIX_ENS }}csg_sfc.f{{ forecast_hour }}.nc', '{{ DATA }}/ens/{{ 'mem%03d' | format(imem) }}/{{ GPREFIX_ENS }}cubed_sphere_grid_sfcf{{ forecast_hour }}.nc']
+            {% endfor %}
         {% else %}
 - ['{{ COM_ATMOS_HISTORY_TMPL | replace_tmpl(tmpl_dict) }}/{{ GPREFIX_ENS }}atm.f006.nc', '{{ DATA }}/ens/{{ 'mem%03d' | format(imem) }}/{{ GPREFIX_ENS }}atm.f006.nc']
 - ['{{ COM_ATMOS_HISTORY_TMPL | replace_tmpl(tmpl_dict) }}/{{ GPREFIX_ENS }}sfc.f006.nc', '{{ DATA }}/ens/{{ 'mem%03d' | format(imem) }}/{{ GPREFIX_ENS }}sfc.f006.nc']
