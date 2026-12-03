@@ -21,6 +21,7 @@ background_error_file: "{{BERROR_YAML}}"
 # ----------------------------
 window_begin: "{{ WINDOW_BEGIN | to_isotime }}"
 window_length: "{{ WINDOW_LENGTH }}"
+number_of_background_states: {{ number_of_background_states | default(2) }}
 bound_to_include: begin
 minimizer: DRPCG
 final_diagnostics_departures: anlmob
