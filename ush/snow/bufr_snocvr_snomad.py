@@ -145,4 +145,5 @@ class BufrTotalSnowDepthObsBuilder(ObsBuilder):
 
         self.log.info(f"Updated container fields: {container.list()}")
 
+
 add_main_functions(BufrTotalSnowDepthObsBuilder)
