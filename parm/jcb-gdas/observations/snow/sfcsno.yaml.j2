@@ -3,18 +3,17 @@
   # Observation Space (I/O)
   # -----------------------
   obs space:
-    use data frame container: false
+    use data frame container: true
     name: {{observation_from_jcb}}
 {% if algorithm == "local_ensemble_da" %}
-    distribution:
+    redistribution:
       name: {{distribution_type}}
       halo size: "{{halo_size}}"
 {% endif %}
     obsdatain:
       engine:
-        type: bufr
-        obsfile: "{{snow_obsdatain_path}}/{{snow_obsdatain_prefix}}{{observation_from_jcb}}{{snow_obsdatain_suffix}}"
-        mapping file: "{{snow_obsdatain_path}}/bufr_sfcsno_mapping.yaml"
+        type: H5File
+        obsfile: "{{snow_prepobs_path}}/{{snow_obsdatain_prefix}}{{observation_from_jcb}}.tm00.nc"
         missing file action: warn
       obsgrouping:
         group variables: [stationIdentification]
@@ -69,7 +68,6 @@
     - filter: Perform Action
       filter variables:
       - name: totalSnowDepth
-      apply at iterations: 0, 1
       action:
         name: assign error
         error parameter: 40.0
