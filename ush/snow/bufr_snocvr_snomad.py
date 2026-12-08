@@ -105,45 +105,5 @@ class BufrTotalSnowDepthObsBuilder(ObsBuilder):
 
         return container
 
-    def finalize_container(self, container):
-        super().finalize_container(container)
-
-        self.log.info(f"Container fields: {container.list()}")
-
-        # Retrieve snow depth observations (mm)
-        vals = container.get('totalSnowDepth')
-
-        # Obtain the original observation dimension paths
-        paths = container.get_paths('totalSnowDepth')
-
-        self.log.info(f"totalSnowDepth dimension paths: {paths}")
-
-        # Match the NetCDF encoder's float32 _FillValue
-        FLOAT_FILL = np.float32(np.finfo(np.float32).max)
-
-        # Initialize QC flags and observation errors
-        qflg = np.zeros(vals.shape, dtype=np.int32)
-        errs = np.full(vals.shape, 40.0, dtype=np.float32)
-
-        # Identify missing or invalid observations
-        values = np.asarray(ma.filled(vals.astype(np.float64), np.nan), dtype=np.float64)
-        missing = (ma.getmaskarray(vals) | ~np.isfinite(values) | (np.abs(values) >= 9.0e35))
-
-        # Mark missing observations
-        qflg[missing] = 3
-        errs[missing] = FLOAT_FILL
-
-        self.log.info(
-            f"SNOCVR_SNOMAD observations: total={vals.size}, "
-            f"valid={np.count_nonzero(~missing)}, "
-            f"missing={np.count_nonzero(missing)}"
-        )
-
-        # Use unique internal field names
-        container.add('totalSnowDepthPreQC', qflg, paths)
-        container.add('totalSnowDepthObsError', errs, paths)
-
-        self.log.info(f"Updated container fields: {container.list()}")
-
 
 add_main_functions(BufrTotalSnowDepthObsBuilder)
