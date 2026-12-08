@@ -1,0 +1,74 @@
+geometry:
+# geometry_type: fv3
+  fms initialization:
+    namelist filename: ./fv3jedi/fmsmpp.nml
+    field table filename: ./fv3jedi/field_table
+  field metadata override: ./fv3jedi/fieldmetadata/gfs_v17-land.yaml
+  akbk: ./fv3jedi/akbk.nc4
+  layout:
+  - 1
+  - 1
+  io_layout:
+  - 1
+  - 1
+  npx: 97
+  npy: 97
+  npz: 127
+  ntiles: 6
+  _resol_name: c96
+
+time window:
+  begin: '2022-05-15T09:00:00Z'
+  length: PT6H
+  bound to include: begin
+
+print_summary: true
+print_debug: true
+
+background state:
+  datetime: '2022-05-15T12:00:00Z'
+  state variables: &stv
+  - stc
+  - slc
+  - soilMoistureVolumetric
+  - vtype
+  - stype
+  - sheleg
+  - slmsk
+  - fraction_of_ice
+    #  io:
+    #    date time: '2022-05-15T12:00:00Z'
+    #    datetime: '2022-05-15T12:00:00Z'
+    #    date: '2022-05-15T12:00:00Z'
+  filetype: fms restart
+  skip coupler file: true
+  datapath: ./bkg_fv3
+  filename_sfcd: 20220515.120000.sfc_data.nc
+    #filename_cplr: 20220515.120000.coupler.res
+    #filename_orog: C96.mx100_oro_data.nc
+  field io names: &fion
+    soilMoistureVolumetric: smc
+    sheleg: weasdl
+    fraction_of_ice: fice
+
+increment:
+  lsoil_incr: 1
+  variables:
+  - stc
+  - slc
+  #io:
+  datetime: '2022-05-15T12:00:00Z'
+  filetype: fms restart
+  skip coupler file: true
+  datapath: ./inc_fv3
+  filename_sfcd: 20220515.120000.sfc_data.nc
+
+output state:
+  state variables: *stv
+  field io names: *fion
+  filetype: fms restart
+  skip coupler file: true
+  datetime: '2022-05-15T12:00:00Z'
+  datapath: ./anl_cpp
+  #update existing file: true
+  filename_sfcd: sfc_data.nc
