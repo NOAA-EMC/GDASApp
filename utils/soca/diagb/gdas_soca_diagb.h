@@ -51,8 +51,10 @@ namespace gdasapp {
  * - Reads a background state (Increment)
  * - Computes bathymetry and layer depth
  * - Performs local variance accumulation over spatial stencils
- * - Applies exponential vertical decay
- * - Adds a static B component
+ * - Applies a Gaspari-Cohn vertical taper
+ * - Adds a static B component, an optional deep T/S floor, caps and the
+ *   sea-ice concentration floor
+ * - Clips the sea ice thickness / snow depth variance ratio
  * - Outputs the total estimated background error field
  */
 class SocaDiagB : public oops::Application {
