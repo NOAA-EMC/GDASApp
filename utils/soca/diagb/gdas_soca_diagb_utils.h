@@ -81,7 +81,7 @@ struct SocaDiagBConfig {
     int climMidDay = 15;                 ///< Day of the month each monthly file is valid at
 
     /// Max allowed freeboard-induced increment ratio delta_hi/delta_hs, used to
-    /// clip the parametric sigma_hi^2/sigma_hs^2 ratio (see gdas_soca_diagb_hihs_clip.h)
+    /// clip the parametric sigma_hi^2/sigma_hs^2 ratio (see gdas_marine_stddev_utils.h)
     double rmax;
     double rhoIce;                  ///< Sea ice density (kg/m^3) used to derive the rmax clip
     double rhoSnow;                 ///< Snow density (kg/m^3) used to derive the rmax clip
@@ -114,8 +114,8 @@ struct SocaDiagBConfig {
         sigHi = fullConfig.getDouble("static sig B.sigHi", 0.1);
         sigHs = fullConfig.getDouble("static sig B.sigHs", 0.01);
         // Fractional static B for the ice ratio variables: sigma = frac * |background|
-        // instead of a flat scalar. Non-zero takes precedence over sigHi/sigHs for
-        // that variable. Zero (the default) keeps the flat scalar behaviour.
+        // instead of a flat scalar. When non-zero, sigHi/sigHs become a floor under
+        // the fractional value. Zero (the default) keeps the flat scalar behaviour.
         fracHi = fullConfig.getDouble("static sig B.fracHi", 0.0);
         fracHs = fullConfig.getDouble("static sig B.fracHs", 0.0);
         rescale_static = fullConfig.getDouble("rescale static", 1.0);
