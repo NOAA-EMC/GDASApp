@@ -1,2 +1,3 @@
-- ['{{ FIXglobal }}/gdas/gsibec/{{ CASE_ANL }}/gfs_gsi_global{{ ('_' ~ LOCALIZATION_TYPE) if LOCALIZATION_TYPE is defined else '' }}.nml', '{{ DATA }}/berror/gfs_gsi_global.nml']
+{# Hybrid runs use the namelist for the localization type, and static runs use gfs_gsi_global.nml #}
+- ['{{ FIXglobal }}/gdas/gsibec/{{ CASE_ANL }}/gfs_gsi_global{{ ('_' ~ LOCALIZATION_TYPE) if DOHYBVAR and LOCALIZATION_TYPE is defined else '' }}.nml', '{{ DATA }}/berror/gfs_gsi_global.nml']
 - ['{{ FIXglobal }}/gdas/gsibec/{{ CASE_ANL }}/gsi-coeffs-gfs-global.nc', '{{ DATA }}/berror']

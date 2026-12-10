@@ -25,7 +25,7 @@ atmosphere_grad_red_2: 1e-10
 
 {% set _grid_vars = [] %}
 
-{% set _sfcDA_vars = ['air_temperature_at_2m'] %}
+{% set _sfcDA_vars = ['air_temperature_at_2m', 'water_vapor_mixing_ratio_wrt_moist_air_at_2m'] %}
 
 {% set _crtm_vars = ['cloud_ice_number_concentration',
                      'rain_number_concentration',
@@ -80,6 +80,7 @@ atmosphere_background_field_io_names:
     soilt: soilt1
     soilMoistureVolumetric: smc
     air_temperature_at_2m : tmp2m
+    water_vapor_mixing_ratio_wrt_moist_air_at_2m: spfh2m
 atmosphere_increment_field_io_names:
     eastward_wind: u_inc
     northward_wind: v_inc
@@ -161,7 +162,6 @@ bias_files_dict:
     radiance_ssmis_f18: varbc_params.tar
     radiance_cris-fsr_n20: varbc_params.tar
     radiance_cris-fsr_npp: varbc_params.tar
-    prepbufr_aircraft: varbc_params.tar
 
 atmosphere_obsbiasin_path: "{{DATA}}/bc_in/"
 atmosphere_obsbiasin_prefix: "{{GPREFIX}}"
@@ -171,12 +171,7 @@ atmosphere_obstlapsein_suffix: ".tlapse.txt"
 atmosphere_obsbiascovin_prefix: "{{GPREFIX}}"
 atmosphere_obsbiascovin_suffix: ".bias_cov.nc"
 
-# Aircraft bias correction: while these keys are undefined, prepbufr_aircraft starts from zero
-# coefficients every cycle (its bias output is still written and archived in varbc_params.tar).
-# Uncomment to cycle bias correction coefficients
-# (only after a cycle has written the aircraft bias files, or the read will fail).
-#atmosphere_obsbiasin_acft_suffix: ".bias.nc"
-#atmosphere_obsbiascovin_acft_suffix: ".bias_cov.nc"
+# No aircraft bias correction
 
 atmosphere_obsbiasout_path: "{{DATA}}/bc_out/"
 atmosphere_obsbiasout_prefix: "{{APREFIX}}"
@@ -192,3 +187,7 @@ atmosphere_posterior_output_gaussian: "./mem%{member}%/atmanl."
 
 atmosphere_ensemble_history_prefix: "{{ GPREFIX_ENS }}"
 atmosphere_ensemble_analysis_prefix: "{{ APREFIX_ENS }}"
+
+# 3D-FGAT: the background is at the start of the window
+atmosphere_fgat: {{ DO_FGAT | default(false) }}
+atmosphere_background_begin_iso: "{{ WINDOW_BEGIN | to_isotime }}"
