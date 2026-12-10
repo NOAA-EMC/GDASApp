@@ -70,16 +70,3 @@ encoder:
       source: variables/totalSnowDepth
       longName: "Total Snow Depth"
       units: "mm"
-
-    # PreQC
-    - name: "PreQC/totalSnowDepth"
-      coordinates: "longitude latitude"
-      source: variables/totalSnowDepthPreQC
-      longName: "Total Snow Depth PreQC"
-
-    # ObsError
-    - name: "ObsError/totalSnowDepth"
-      coordinates: "longitude latitude"
-      source: variables/totalSnowDepthObsError
-      longName: "Total Snow Depth Observation Error"
-      units: "mm"
