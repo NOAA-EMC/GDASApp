@@ -10,7 +10,7 @@ local stack_intel_mpi_ver=os.getenv("stack_intel_mpi_ver") or "2021.18"
 local mkl_ver=os.getenv("mkl_ver") or "2023.2.0"
 local pmix_ver=os.getenv("pmix_ver") or "5.0.11"
 local cmake_ver=os.getenv("cmake_ver") or "3.31.11"
-local stack_python_ver=os.getenv("stack_python_ver") or "3.11.15"
+local python_ver=os.getenv("python_ver") or "3.11.15"
 local git_ver=os.getenv("git_ver") or "2.53.0"
 local git_lfs_ver=os.getenv("git_lfs_ver") or "3.7.1"
 local zstd_ver=os.getenv("zstd_ver") or "1.5.7"
@@ -81,7 +81,7 @@ load(pathJoin("mkl", mkl_ver))
 load(pathJoin("pmix", pmix_ver))
 
 load(pathJoin("cmake", cmake_ver))
-load(pathJoin("python", stack_python_ver))
+load(pathJoin("python", python_ver))
 
 load(pathJoin("git", git_ver))
 load(pathJoin("git-lfs", git_lfs_ver))
