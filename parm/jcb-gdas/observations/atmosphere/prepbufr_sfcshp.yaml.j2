@@ -87,7 +87,7 @@
 {% set wind_variables = ['windEastward', 'windNorthward'] %}
 {% set mass_variables = ['stationPressure'] + temperature_variables + ['specificHumidity'] %}
 {% set assim_variables = mass_variables + wind_variables %}
-{% set mass_obstypes          = [180, 182] %}
+{% set mass_obstypes          = [180] %}
 {% set wind_obstypes          = [280, 282] %}
 {% set assim_obstypes         = mass_obstypes + wind_obstypes %}
 
@@ -105,7 +105,7 @@
       name: reduce obs space
 
   # Reject everything, then re-accept desired variables from their obs types:
-  # mass from 180 and 182 (splash-level dropsonde), winds from 280 and 282
+  # mass from 180, winds from 280 and 282
   # --------------------------------
 
   - filter: RejectList
