@@ -85,7 +85,7 @@
     Transform: SurfaceWindScalingHeight
     SkipWhenNoObs: false
 
-  # GSI read_prepbufr: open water only (nearest surface type is water, skin temperature > 273 K)
+  # GSI read_prepbufr: open water only (nearest surface type is water; rejected if skin temperature <= 273 K)
   - filter: Bounds Check
     filter variables:
 {% for var in wind_variables %}
@@ -103,6 +103,7 @@
     test variables:
     - name: GeoVaLs/skin_temperature_at_surface
     minvalue: 273.0
+    min_exclusive: true
 
   # thinning
   # ---------------------------------
