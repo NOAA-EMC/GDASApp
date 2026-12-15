@@ -184,3 +184,7 @@ atmosphere_posterior_output_gaussian: "./mem%{member}%/atmanl."
 
 atmosphere_ensemble_history_prefix: "{{ GPREFIX_ENS }}"
 atmosphere_ensemble_analysis_prefix: "{{ APREFIX_ENS }}"
+
+# 3D-FGAT (DO_FGAT): backgrounds at the start, middle and end of the window, starting at the window begin
+atmosphere_fgat: {{ DO_FGAT | default(false) }}
+atmosphere_background_begin_iso: "{{ WINDOW_BEGIN | to_isotime }}"
