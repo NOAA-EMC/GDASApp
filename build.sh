@@ -76,7 +76,7 @@ while getopts "w:t:c:hvdfai" opt; do
 done
 
 case ${BUILD_TARGET} in
-  hera | orion | hercules | wcoss2 | noaacloud | gaeac5 | gaeac6 | ursa )
+  hera | orion | hercules | wcoss2 | noaacloud | gaeac5 | gaeac6 | ursa | derecho | aws-ec2 | nimbus )
     echo "Building GDASApp on $BUILD_TARGET"
     source $dir_root/ush/module-setup.sh
     module use $dir_root/modulefiles
@@ -99,6 +99,14 @@ case ${BUILD_TARGET} in
 esac
 
 CMAKE_OPTS+=" -DCLONE_JCSDADATA=$CLONE_JCSDADATA -DMACHINE=$BUILD_TARGET -DBUILD_TESTING=$BUILD_TESTING"
+
+# TODO: remove this patch when compiler issue fixed
+if [[ $BUILD_TARGET == 'nimbus' ]]; then
+    CMAKE_AR=/opt/intel/oneapi/compiler/2026.1/bin/compiler/llvm-ar
+    CMAKE_RANLIB=/opt/intel/oneapi/compiler/2026.1/bin/compiler/llvm-ranlib
+    CMAKE_OPTS+=" -DCMAKE_AR=${CMAKE_AR}"
+    CMAKE_OPTS+=" -DCMAKE_RANLIB=${CMAKE_RANLIB}"
+fi
 
 BUILD_DIR=${BUILD_DIR:-$dir_root/build}
 if [[ $CLEAN_BUILD == 'YES' ]]; then
