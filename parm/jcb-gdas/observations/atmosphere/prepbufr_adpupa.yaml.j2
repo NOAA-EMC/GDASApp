@@ -257,9 +257,20 @@
   # temporal thinning
   # ---------------------------------
   # TURN ON FOR TESTING l_closeobs=True (temporal filter, instead of error inflation)
+  # Thin station pressure locations independently within each station ID.
   - filter: Temporal Thinning
     filter variables:
     - name: stationPressure
+    category_variable:
+      name: MetaData/stationIdentification
+    min_spacing: PT6H
+    seed_time: '{{ atmosphere_background_time_iso }}'
+    action:
+      name: reject
+
+  # Thin the remaining observations at record level.
+  - filter: Temporal Thinning
+    filter variables:
     - name: virtualTemperature
     - name: airTemperature
     - name: specificHumidity
