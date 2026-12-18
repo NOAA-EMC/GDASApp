@@ -23,15 +23,19 @@ Adjusts a scalar increment so that the analysis value does not exceed the define
   - `maxBound`: Maximum allowed analysis value.
 - **Returns**: A possibly adjusted `dX` such that `xB + dX` is within bounds.
 
-#### `void qcIncrement(const soca::State& xb, soca::Increment& dx, const eckit::Configuration& config, const soca::Geometry& geom)`
+#### `void qcIncrementFields(atlas::FieldSet& xbFs, atlas::FieldSet& dxFs, const eckit::Configuration& config, const atlas::FunctionSpace& fspace)`
 
-Main routine that performs in-place quality control on the increment `dx`.
+Main routine, in `gdas_marine_incr_qc.h`, that performs in-place quality control on the increment
+fields `dxFs`. It is model independent: it is called by `MarineIncrHandler::qcIncrement`
+(`gdas_marine_incr_handler.h`) for both soca and i-jedi, once the sea surface height increment holds
+the steric height increment (from a linear variable change such as BalanceSOCA, or from the UNESCO
+equation of state with `steric increment: method: unesco`).
 
 - **Parameters**:
-  - `xb`: Background ocean state.
-  - `dx`: Increment to be quality-controlled. Modified in place.
+  - `xbFs`: Background fields.
+  - `dxFs`: Increment fields to be quality-controlled. Modified in place.
   - `config`: Configuration with QC parameters and bounds.
-  - `geom`: Geometry providing spatial metadata.
+  - `fspace`: Node columns function space of the geometry.
 
 ## Key Features
 
@@ -147,6 +151,9 @@ min stable density gradient: 1e-4
 steric increment:
   linear variable changes:
   - linear variable change name: BalanceSOCA
+# or, without a balance operator (i-jedi):
+# steric increment:
+#   method: unesco
 ```
 
 ### References

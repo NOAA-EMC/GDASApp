@@ -14,7 +14,6 @@ PostProcIncr::PostProcIncr(const eckit::Configuration & fullConfig, const soca::
       ensSize_(1),
       setToZero_(false),
       doLVC_(false),
-      rotate_(false),
       pattern_() {
     oops::Log::info() << "Date: " << std::endl << dt_ << std::endl;
 
@@ -38,14 +37,6 @@ PostProcIncr::PostProcIncr(const eckit::Configuration & fullConfig, const soca::
       oops::Variables socaZeroIncrVar(fullConfig, "set increment variables to zero");
       socaZeroIncrVar_ = socaZeroIncrVar;
       setToZero_ = true;
-    }
-
-    if ( fullConfig.has("rotate increment to grid") ) {
-      const eckit::LocalConfiguration rotConfig(fullConfig, "rotate increment to grid");
-      uRot_ = oops::Variables(rotConfig, "u");
-      vRot_ = oops::Variables(rotConfig, "v");
-      ASSERT(uRot_.size() == vRot_.size());
-      rotate_ = true;
     }
 }
 
@@ -137,58 +128,6 @@ void PostProcIncr::setToZero(soca::Increment& socaIncr) {
 }
 
 // -----------------------------------------------------------------------------
-void PostProcIncr::rotate2grid(soca::Increment& socaIncr) const {
-  oops::Log::info() << "==========================================" << std::endl;
-  if (!this->rotate_) {
-    oops::Log::info() << "======      no vector increments to rotate" << std::endl;
-    return;
-  }
-  oops::Log::info() << "======      Rotate vector increments from geographical to logical grid"
-                    << std::endl;
-
-  atlas::FieldSet socaIncrFs;
-  socaIncr.toFieldSet(socaIncrFs);
-
-  const auto & geomFs = socaIncr.geometry().fields();
-  const auto cosView = atlas::array::make_view<double, 2>(geomFs.field("cos_rot"));
-  const auto sinView = atlas::array::make_view<double, 2>(geomFs.field("sin_rot"));
-  const auto ghostView =
-    atlas::array::make_view<int, 1>(socaIncr.geometry().functionSpace().ghost());
-
-  for (size_t n = 0; n < uRot_.size(); ++n) {
-    const std::string & uName = uRot_[n].name();
-    const std::string & vName = vRot_[n].name();
-    if (!socaIncrFs.has(uName) || !socaIncrFs.has(vName)) {
-      throw eckit::UserError("Increment variables " + uName + " or " + vName + " not found.",
-                             Here());
-    }
-    oops::Log::info() << "rotating " << uName << " and " << vName << std::endl;
-
-    atlas::Field uField = socaIncrFs[uName];
-    atlas::Field vField = socaIncrFs[vName];
-    auto uView = atlas::array::make_view<double, 2>(uField);
-    auto vView = atlas::array::make_view<double, 2>(vField);
-    ASSERT(uView.shape(1) == vView.shape(1));
-
-    // Ghost points are skipped: cos_rot/sin_rot are only set on owned points
-    for (atlas::idx_t i = 0; i < uView.shape(0); ++i) {
-      if (ghostView(i)) continue;
-      for (atlas::idx_t j = 0; j < uView.shape(1); ++j) {
-        const double uGeo = uView(i, j);
-        const double vGeo = vView(i, j);
-        uView(i, j) = uGeo * cosView(i, 0) - vGeo * sinView(i, 0);
-        vView(i, j) = uGeo * sinView(i, 0) + vGeo * cosView(i, 0);
-      }
-    }
-    uField.set_dirty();
-    vField.set_dirty();
-  }
-  socaIncr.fromFieldSet(socaIncrFs);
-  oops::Log::debug() << "-------------------- increment with rotated vector fields: " << std::endl;
-  oops::Log::debug() << socaIncr << std::endl;
-}
-
-// -----------------------------------------------------------------------------
 void PostProcIncr::applyLinVarChange(soca::Increment& socaIncr,
                                      const eckit::LocalConfiguration& lvcConfig,
                                      const soca::State& xTraj) const {
@@ -198,18 +137,6 @@ void PostProcIncr::applyLinVarChange(soca::Increment& socaIncr,
   lvc.changeVarTraj(xTraj, socaIncrVar_);
   lvc.changeVarTL(socaIncr, socaIncrVar_);
   oops::Log::info() << " in var change:" << socaIncr << std::endl;
-}
-
-// -----------------------------------------------------------------------------
-void PostProcIncr::qcIncrement(const soca::State& xb,
-                               soca::Increment& dx,
-                               const eckit::Configuration& config,
-                               const soca::Geometry& geom) const {
-  oops::Log::info() << "==========================================" << std::endl;
-  oops::Log::info() << "======      Quality control on increment" << std::endl;
-
-  gdasapp::incrqc::qcIncrement(xb, dx, config, geom);
-  oops::Log::info() << " in qc increment:" << dx << std::endl;
 }
 
 // -----------------------------------------------------------------------------
@@ -244,193 +171,6 @@ int PostProcIncr::save(soca::Increment& socaIncr, int ensMem,
     }
   }
   return result;
-}
-
-// -----------------------------------------------------------------------------
-// Save the products to native and Gaussian grids
-int PostProcIncr::saveProducts(soca::Increment& dx,
-                              soca::State& bkg,
-                              const eckit::Configuration& config) {
-  oops::Log::info() << "==========================================" << std::endl;
-  oops::Log::info() << "-------------------- save Products: " << std::endl;
-  oops::Log::info() << config << std::endl;
-
-  oops::Log::info() << "bkg" << bkg << std::endl;
-  oops::Log::info() << "dx" << dx << std::endl;
-
-  // Prepare geometry data for flooding and interpolation
-  const oops::GeometryData geomData(geom_.functionSpace(), geom_.fields(),
-                                    geom_.levelsAreTopDown(), geom_.getComm());
-  const bool debug = config.getBool("debug", false);
-
-  // Extract local configurations
-  eckit::LocalConfiguration gaussianConfig(config, "gaussian grid");
-  eckit::LocalConfiguration nativeConfig(config, "native grid");
-  eckit::LocalConfiguration lconf;  // only used when debug is true
-
-  // Create flood utility
-  gdasapp::genutils::Flood flood(geomData);
-
-  // Convert increment and background state to FieldSet
-  atlas::FieldSet dxfs;
-  dx.toFieldSet(dxfs);
-  atlas::FieldSet bkgfs;
-  bkg.toFieldSet(bkgfs);
-
-  // Compute the analysis
-  bkg += dx;
-
-  oops::Log::info() << "-------------------- increment fields: " << std::endl;
-  oops::Log::info() << dx << std::endl;
-  oops::Log::info() << "-------------------- background fields: " << std::endl;
-  oops::Log::info() << bkg << std::endl;
-
-  // WRITE THE INCREMENT ON THE NATIVE GRID
-  // --------------------------------------
-
-  // Create a new State with only sea_surface_temperature and sea_ice_area_fraction
-  std::vector<std::string> sfcVarNames = {"sea_surface_temperature", "sea_ice_area_fraction"};
-  oops::Variables sfcVars(sfcVarNames);
-  soca::State sfcAna(geom_, sfcVars, bkg.validTime());
-  atlas::FieldSet sfcanafs;
-  sfcAna.toFieldSet(sfcanafs);
-  // Create array views for bkg and sfcAna's fields and copy bkg's field into sfcAna
-  // Map sfcVarNames to their corresponding field names in bkgfs
-  std::map<std::string, std::string> bkgFieldMap = {
-      {"sea_surface_temperature", "sea_water_potential_temperature"},
-      {"sea_ice_area_fraction", "sea_ice_area_fraction"}
-  };
-
-  for (const auto& varName : sfcVarNames) {
-    const std::string& bkgVarname = bkgFieldMap[varName];
-    if (bkgfs.has(bkgVarname)) {
-      atlas::Field bkgField = bkgfs[bkgVarname];
-      atlas::Field sfcAnaField = sfcanafs[varName];
-      auto bkgView = atlas::array::make_view<double, 2>(bkgField);
-      auto sfcAnaView = atlas::array::make_view<double, 2>(sfcAnaField);
-      for (atlas::idx_t j = 0; j < bkgField.shape(0); ++j) {
-          sfcAnaView(j, 0) = bkgView(j, 0);
-      }
-    } else {
-        oops::Log::warning() << "Field " << bkgVarname
-                             << " not found in background state, skipping." << std::endl;
-    }
-  }
-
-  oops::Log::info() << "-------------------- surface analysis fields (native grid): " << std::endl;
-  oops::Log::info() << sfcAna << std::endl;
-
-  // Write surface analysis product on the native grid
-  sfcAna.write(nativeConfig);
-
-  // WRITE THE INCREMENT ON THE GAUSSIAN GRID
-  // --------------------------------------
-
-  // Extract fields needed for the product output
-  atlas::Field dtemp = dxfs["sea_water_potential_temperature"];
-  atlas::Field dicec = dxfs["sea_ice_area_fraction"];
-  atlas::Field thickness = bkgfs["sea_water_cell_thickness"];
-  atlas::Field temp = bkgfs["sea_water_potential_temperature"];
-  atlas::Field icec = bkgfs["sea_ice_area_fraction"];
-  auto thickness_view = atlas::array::make_view<double, 2>(thickness);
-  auto dtemp_view = atlas::array::make_view<double, 2>(dtemp);
-  auto temp_view = atlas::array::make_view<double, 2>(temp);
-
-  // Create mask based on minimum thickness
-  const double min_thickness = gaussianConfig.getDouble("min thickness for mask");
-  atlas::Field mask = dtemp.functionspace().createField<int>(
-      atlas::option::name("mask") | atlas::option::levels(1));
-  auto mask_view = atlas::array::make_view<int, 2>(mask);
-  for (atlas::idx_t j = 0; j < dtemp.shape(0); ++j) {
-    mask_view(j, 0) = (thickness_view(j, 0) > min_thickness) ? 1 : 0;
-  }
-
-  // Extract the 2D dtf and Tref fields from the 3D fields
-  atlas::Field dtf = dtemp.functionspace().createField<double>(
-      atlas::option::name("dtf") | atlas::option::levels(1));
-  atlas::Field tref = temp.functionspace().createField<double>(
-      atlas::option::name("tref") | atlas::option::levels(1));
-  auto dtf_view = atlas::array::make_view<double, 2>(dtf);
-  auto tref_view = atlas::array::make_view<double, 2>(tref);
-  for (atlas::idx_t j = 0; j < dtemp.shape(0); ++j) {
-    dtf_view(j, 0) = dtemp_view(j, 0);
-    tref_view(j, 0) = temp_view(j, 0);
-  }
-
-  // Rename fields
-  dicec.rename("dicec");
-  icec.rename("icec");
-
-  // Prepare FieldSet for surface fields
-  atlas::FieldSet surfacefs;
-  surfacefs.add(dtf);
-  surfacefs.add(dicec);
-  surfacefs.add(tref);
-  surfacefs.add(icec);
-
-  // Optionally write original increment fields for debugging
-  if (debug) {
-    lconf.set("filepath", "original_increment");
-    util::writeFieldSet(comm_, lconf, surfacefs);
-  }
-
-  // Flood the fields to fill masked values close to the coast line
-  int niter = gaussianConfig.getInt("flooding iterations", 5);
-  std::vector<atlas::Field> fieldsToFlood = {dtf, dicec, tref, icec};
-  for (auto& field : fieldsToFlood) {
-      flood.apply(field, mask, /*source_mask*/1, /*target_mask*/0, niter);
-  }
-
-  // Optionally write flooded fields for debugging
-  if (debug) {
-    lconf.set("filepath", "flooded_increment");
-    util::writeFieldSet(comm_, lconf, surfacefs);
-  }
-
-  // Set up Gaussian destination grid for interpolation
-  std::string gridRes;
-  gaussianConfig.get("grid resolution", gridRes);
-  const std::string atlasGridName = "F" + gridRes;
-  const atlas::Grid grid(atlasGridName);
-
-  // Create a distribution for the grid (all zeros for now)
-  std::vector<int> zeros(grid.size(), 0);
-  const atlas::grid::Distribution dist(comm_.size(), grid.size(), zeros.data());
-
-  // Create target function space for interpolation
-  eckit::LocalConfiguration atlas_conf;
-  atlas_conf.set("mpi_comm", comm_.name());
-  auto targetFunctionSpace = std::make_unique<atlas::functionspace::StructuredColumns>(grid, dist,
-                                                                                       atlas_conf);
-  // Interpolate surface fields to Gaussian grid
-  oops::GlobalInterpolator interp(gaussianConfig, geomData, *targetFunctionSpace, geom_.getComm());
-  atlas::FieldSet sfcgaussfs;
-  interp.apply(surfacefs, sfcgaussfs);
-
-  // Save interpolated increments
-  if (gaussianConfig.has("gaussian output files.sfcinc")) {
-    std::string dOutputFileName;
-    gaussianConfig.get("gaussian output files.sfcinc", dOutputFileName);
-    lconf.set("filepath", dOutputFileName);
-    atlas::FieldSet dtf_dicec_fs;
-    dtf_dicec_fs.add(sfcgaussfs["dtf"]);
-    dtf_dicec_fs.add(sfcgaussfs["dicec"]);
-    util::writeFieldSet(comm_, lconf, dtf_dicec_fs);
-  }
-
-  // Save interpolated analysis fields
-  std::string aOutputFileName;
-  gaussianConfig.get("gaussian output files.sfcanl", aOutputFileName);
-  lconf.set("filepath", aOutputFileName);
-  atlas::FieldSet anl_fs;
-  if (debug) {
-    anl_fs.add(sfcgaussfs["tref"]);  // Not needed for GFSv17, only save when debugging
-  }
-  anl_fs.add(sfcgaussfs["icec"]);
-  util::writeFieldSet(comm_, lconf, anl_fs);  // Still needs to be masked using the
-                                              // fv3 gaussian land mask
-
-  return 0;
 }
 
 // -----------------------------------------------------------------------------

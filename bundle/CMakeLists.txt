@@ -36,6 +36,7 @@ option(BUILD_GDASBUNDLE "Build GDAS Bundle" ON)
 option(BUILD_JEDI "Build core JEDI libraries (oops, vader, saber, ioda, ufo, crtm, gsibec, bufr-query)" ON)
 option(BUILD_GDAS "Build GDAS application code (fv3-jedi, soca, gdas, da-utils, land-jediincr, jcb)" ON)
 option(BUILD_SOCA "Build SOCA" ON)
+option(BUILD_IJEDI "Build i-jedi (generic JEDI model interface; requires mist)" OFF)
 option(CLONE_JCSDADATA "Clone JCSDA test data repositories" OFF)
 option(WORKFLOW_TESTS "Include global-workflow dependent tests" OFF)
 option(BUILD_REGRID_STATES "Build regrid states land DA utility" ON)
@@ -68,6 +69,7 @@ if(BUILD_GDASBUNDLE)
   option("BUNDLE_SKIP_ECKIT" "Don't build eckit" "ON" ) # Skip eckit build unless user passes -DBUNDLE_SKIP_ECKIT=OFF
   option("BUNDLE_SKIP_FCKIT" "Don't build fckit" "ON") # Skip fckit build unless user passes -DBUNDLE_SKIP_FCKIT=OFF
   option("BUNDLE_SKIP_ATLAS" "Don't build atlas" "ON") # Skip atlas build unless user passes -DBUNDLE_SKIP_ATLAS=OFF
+  option(ATLAS_ENABLE_TESTS "Build atlas unit tests" OFF)
 
 # turn off optional OOPS toy models
   option( ENABLE_LORENZ95_MODEL "Build LORENZ95 toy model" OFF )
@@ -75,7 +77,7 @@ if(BUILD_GDASBUNDLE)
 
   ecbuild_bundle( PROJECT eckit GIT "https://github.com/ecmwf/eckit.git" TAG 1.16.0 )
   ecbuild_bundle( PROJECT fckit GIT "https://github.com/ecmwf/fckit.git" TAG 0.9.2 )
-  ecbuild_bundle( PROJECT atlas GIT "https://github.com/ecmwf/atlas.git" TAG 0.35.0 )
+  ecbuild_bundle( PROJECT atlas SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/../sorc/atlas)
 
 # External (required) observation operators
   # TODO remove the CRTM from here and use it as a library
@@ -101,6 +103,10 @@ if(BUILD_GDASBUNDLE)
 # Core JEDI repositories
     ecbuild_bundle( PROJECT oops SOURCE "../sorc/oops" )
     ecbuild_bundle( PROJECT vader SOURCE "../sorc/vader" )
+    if (BUILD_IJEDI)
+      # mist is cloned by build.sh (JCSDA-internal; requires repository access)
+      ecbuild_bundle( PROJECT mist SOURCE "../sorc/mist" )
+    endif()
     ecbuild_bundle( PROJECT saber SOURCE "../sorc/saber" )
     option(ENABLE_IODA_DATA "Obtain ioda test data from ioda-data repository (vs tarball)" ON)
     ecbuild_bundle( PROJECT ioda SOURCE "../sorc/ioda" )
@@ -119,6 +125,11 @@ if(BUILD_GDASBUNDLE)
 # SOCA associated repositories
     if (BUILD_SOCA)
       ecbuild_bundle( PROJECT soca SOURCE "../sorc/soca" )
+    endif()
+
+# i-jedi generic model interface (opt-in; MOM6/FV3 geometries selected at runtime)
+    if (BUILD_IJEDI)
+      ecbuild_bundle( PROJECT ijedi SOURCE "../sorc/i-jedi" )
     endif()
 
     # Build JEDI/DA or other peripherals
