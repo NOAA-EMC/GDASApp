@@ -11,6 +11,10 @@ local mkl_ver=os.getenv("mkl_ver") or "2023.2.0"
 local pmix_ver=os.getenv("pmix_ver") or "5.0.11"
 local cmake_ver=os.getenv("cmake_ver") or "3.31.11"
 local python_ver=os.getenv("python_ver") or "3.11.15"
+local sqlite_ver=os.getenv("sqlite_ver") or "3.53.1"
+local util_linux_uuid_ver=os.getenv("util_linux_uuid_ver") or "2.41"
+local zlib_ver=os.getenv("zlib_ver") or "1.3.2"
+local nghttp2_ver=os.getenv("nghttp2_ver") or "1.67.1"
 local git_ver=os.getenv("git_ver") or "2.53.0"
 local git_lfs_ver=os.getenv("git_lfs_ver") or "3.7.1"
 local zstd_ver=os.getenv("zstd_ver") or "1.5.7"
@@ -69,7 +73,6 @@ local py_xarray_ver=os.getenv("py_xarray_ver") or "2022.3.0"
 local py_f90nml_ver=os.getenv("py_f90nml_ver") or "1.4.3"
 local py_pip_ver=os.getenv("py_pip_ver") or "26.1"
 local py_click_ver=os.getenv("py_click_ver") or "8.1.8"
-local py_wheel_ver=os.getenv("py_wheel_ver") or "0.45.1"
 
 prepend_path("MODULEPATH", "/opt/intel/oneapi/mpi/2021.18/etc/modulefiles/mpi")
 prepend_path("MODULEPATH", "/lfs-c1b/work/alexander_richert/stack/spack-stack/envs/nco-core-gcc-11.5.0/modules_flat/Core")
@@ -81,19 +84,40 @@ load(pathJoin("mkl", mkl_ver))
 load(pathJoin("pmix", pmix_ver))
 
 load(pathJoin("cmake", cmake_ver))
+load(pathJoin("glibc", glibc_ver))
+load(pathJoin("zlib", zlib_ver))
+load("antlr/2.7.7")
+load("gsl/2.8")
+load(pathJoin("udunits", udunits_ver))
+load(pathJoin("libjpeg", libjpeg_ver))
+load("jasper/4.2.8")
+load(pathJoin("libpng", libpng_ver))
+load(pathJoin("openblas", openblas_ver))
+load(pathJoin("eigen", eigen_ver))
+load(pathJoin("eckit", eckit_ver))
+load(pathJoin("gettext", gettext_ver))
+load(pathJoin("krb5", krb5_ver))
+load(pathJoin("libtirpc", libtirpc_ver))
+load(pathJoin("hdf", hdf_ver))
+load("libyaml/0.2.5")
+load(pathJoin("nghttp2", nghttp2_ver))
+load(pathJoin("sqlite", sqlite_ver))
+load(pathJoin("util-linux-uuid", util_linux_uuid_ver))
 load(pathJoin("python", python_ver))
 
 load(pathJoin("git", git_ver))
 load(pathJoin("git-lfs", git_lfs_ver))
 
 load(pathJoin("zstd", zstd_ver))
-load(pathJoin("gettext", gettext_ver))
 load(pathJoin("curl", curl_ver))
 load(pathJoin("hdf5", hdf5_ver))
 load(pathJoin("parallel-netcdf", parallel_netcdf_ver))
 load(pathJoin("netcdf-c", netcdf_c_ver))
 load(pathJoin("nccmp", nccmp_ver))
 load(pathJoin("netcdf-fortran", netcdf_fortran_ver))
+load("antlr/2.7.7")
+load("gsl/2.8")
+load(pathJoin("udunits", udunits_ver))
 load(pathJoin("nco", nco_ver))
 load(pathJoin("parallelio", parallelio_ver))
 load(pathJoin("wget", wget_ver))
@@ -109,6 +133,10 @@ load(pathJoin("python-venv", python_venv_ver))
 load(pathJoin("py-pyyaml", py_pyyaml_ver))
 load(pathJoin("glibc", glibc_ver))
 load(pathJoin("esmf", esmf_ver))
+load("fftw/3.3.10")
+load("fiat/1.6.1")
+load("ectrans/1.7.0")
+load("qhull/2020.2")
 load(pathJoin("ecmwf-atlas", ecmwf_atlas_ver))
 load(pathJoin("sp", sp_ver))
 load(pathJoin("ip", ip_ver))
@@ -152,7 +180,6 @@ load(pathJoin("py-xarray", py_xarray_ver))
 load(pathJoin("py-f90nml", py_f90nml_ver))
 load(pathJoin("py-pip", py_pip_ver))
 load(pathJoin("py-click", py_click_ver))
-load(pathJoin("py-wheel", py_wheel_ver))
 
 setenv("CC","mpiicx")
 setenv("CXX","mpiicpx")
