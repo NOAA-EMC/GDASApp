@@ -193,9 +193,9 @@ local mpinproc = '-n'
 setenv('MPIEXEC_EXEC', mpiexec)
 setenv('MPIEXEC_NPROC', mpinproc)
 
-setenv("CRTM_FIX","/home/russ_treadon_hpc_noaa_gov/GDASApp/fix/crtm/2.4.0")
-setenv("GDASAPP_TESTDATA","/home/russ_treadon_hpc_noaa_gov/GDASApp/testdata")
-setenv("GDASAPP_UNIT_TEST_DATA_PATH", "/home/russ_treadon_hpc_noaa_gov/GDASApp/unittestdata")
+setenv("CRTM_FIX","/lfs-c1a/home/russ_treadon_hpc_noaa_gov/GDASApp/fix/crtm/2.4.0")
+setenv("GDASAPP_TESTDATA","/lfs-c1a/home/russ_treadon_hpc_noaa_gov/GDASApp/testdata")
+setenv("GDASAPP_UNIT_TEST_DATA_PATH", "/lfs-c1a/home/russ_treadon_hpc_noaa_gov/GDASApp/unittestdata")
 
 whatis("Name: ".. pkgName)
 whatis("Version: ".. pkgVersion)
