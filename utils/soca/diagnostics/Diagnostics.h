@@ -20,7 +20,7 @@
 #include "soca/Geometry/Geometry.h"
 
 #include "../diagb/gdas_soca_diagb_utils.h"
-#include "../gdas_soca_utils.h"
+#include "utils/marine/gdas_marine_ocean_utils.h"
 
 namespace gdasapp {
 namespace diagnostics {
