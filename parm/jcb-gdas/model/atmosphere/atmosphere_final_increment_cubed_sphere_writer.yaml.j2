@@ -1,3 +1,7 @@
+{% if atmosphere_fgat | default(false) %}
+# Window middle only: OOPS aborts in FGAT mode if the writer also sees other times
+times: ['{{ atmosphere_background_time_iso }}']
+{% endif %}
 filetype: cube sphere history
 filename: ./anl/cubed_sphere_grid_atminc.jedi.nc
 provider: ufs

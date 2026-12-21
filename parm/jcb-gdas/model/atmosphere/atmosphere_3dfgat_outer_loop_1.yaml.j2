@@ -1,0 +1,9 @@
+- ninner: {{atmosphere_ninner_1}}
+  gradient norm reduction: {{atmosphere_grad_red_1}}
+  test: on
+  geometry:
+{% filter indent(width=4, first=True) -%}
+{% include 'atmosphere_geometry_analysis.yaml.j2' %}
+{%- endfilter %}
+  diagnostics:
+    departures: bkgmob
