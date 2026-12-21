@@ -25,6 +25,7 @@ window_length: "{{ WINDOW_LENGTH }}"
 bound_to_include: begin
 minimizer: DRPCG
 final_diagnostics_departures: anlmob
+fgat_final_evaluation: {{ FGAT_FINAL_EVAL | default(false) }}
 final_prints_frequency: PT3H
 number_of_outer_loops: {{ NUMBER_OUTER_LOOPS | default(2, true) }}
 
