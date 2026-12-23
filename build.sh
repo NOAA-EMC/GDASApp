@@ -100,10 +100,6 @@ esac
 
 CMAKE_OPTS+=" -DCLONE_JCSDADATA=$CLONE_JCSDADATA -DMACHINE=$BUILD_TARGET -DBUILD_TESTING=$BUILD_TESTING"
 
-if [[ $BUILD_TESTING == 'OFF' ]]; then
-    CMAKE_OPTS+=" -DSKIP_DOWNLOAD_TEST_DATA=ON"
-fi
-
 # TODO: remove this patch when compiler issue fixed
 if [[ $BUILD_TARGET == 'nimbus' ]]; then
     CMAKE_AR=/opt/intel/oneapi/compiler/2026.1/bin/compiler/llvm-ar
