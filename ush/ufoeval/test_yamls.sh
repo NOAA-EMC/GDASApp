@@ -13,7 +13,7 @@ if [ $? -ne 0 ]; then
   exit 1
 fi
 
-# Process tests wiht QC
+# Process tests with QC
 for file in `find ../../parm/jcb-gdas/observations/atmosphere -maxdepth 1 -type f -name '*.yaml.j2'`; do
    basefile=${file##*/}
    obtype="${basefile%.*}"
