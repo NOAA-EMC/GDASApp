@@ -59,8 +59,8 @@
   branch = release/1.0
 [submodule "sorc/bufr-query"]
   path = sorc/bufr-query
-  url = https://github.com/RussTreadon-NOAA/bufr-query.git
-  branch = nimbus/gfsv17_cpath
+  url = https://github.com/noaa-emc/bufr-query.git
+  branch = release/1.0
 [submodule "sorc/spoc"]
   path = sorc/spoc
   url = https://github.com/noaa-emc/spoc.git
