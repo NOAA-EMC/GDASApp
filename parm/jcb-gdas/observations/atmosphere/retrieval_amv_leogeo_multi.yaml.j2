@@ -159,7 +159,7 @@
   # Satwinds below the model surface: increase the error by 4 m/s per model level below the
   # surface (GSI setupw: error + four*rlow). This replaces ObsErrorFactorPressureCheck. It must come
   # before the gross-error check, which uses the adjusted errors. ObsErrorFactorPressureCheck also
-  # rejected satwinds above the model top; the pressure bounds above already remove these.
+  # rejected satwinds above the model top; the tropopause check above already removes these.
   - filter: Variable Assignment
     assignments:
     - name: DerivedMetaData/modelLevelsBelowSurface

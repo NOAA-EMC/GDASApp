@@ -188,8 +188,6 @@
     action:
       name: reject
 
-  # THINNING: METEOSAT-9 Type-243/253 winds are thinned using priority_variable=MetaData/qiWithoutForecast
-  #           METEOSAT-9 Type-254 winds are NOT thinned
   # Observation Prior Filters (QC)
   # ------------------------------
   obs prior filters:
@@ -219,6 +217,7 @@
 
   # GSI thins after the reader QC, including the surface check above.
   # GSI convinfo: 200 km, 100 hPa, 2 hours, separately for each type, preferring high quality index
+  # Type 254 is not thinned for this satellite (GSI convinfo ithin=0)
   - filter: Gaussian Thinning
     where:
     - variable: ObsType/windEastward
@@ -337,7 +336,7 @@
   # Satwinds below the model surface: increase the error by 4 m/s per model level below the
   # surface (GSI setupw: error + four*rlow). This replaces ObsErrorFactorPressureCheck. It must come
   # before the gross-error check, which uses the adjusted errors. ObsErrorFactorPressureCheck also
-  # rejected satwinds above the model top; the pressure bounds above already remove these.
+  # rejected satwinds above the model top; the tropopause check above already removes these.
   - filter: Variable Assignment
     assignments:
     - name: DerivedMetaData/modelLevelsBelowSurface
