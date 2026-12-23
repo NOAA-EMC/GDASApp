@@ -14,7 +14,7 @@ if [ $? -ne 0 ]; then
 fi
 
 # Process tests wiht QC
-for file in `find ../../parm/jcb-gdas/observations/atmosphere -maxdepth 1 -type f`; do
+for file in `find ../../parm/jcb-gdas/observations/atmosphere -maxdepth 1 -type f -name '*.yaml.j2'`; do
    basefile=${file##*/}
    obtype="${basefile%.*}"
    ./run_ufo_hofx_test.sh -x $obtype > $WORKDIR/$obtype.log 2> $WORKDIR/$obtype.err
@@ -26,7 +26,7 @@ for file in `find ../../parm/jcb-gdas/observations/atmosphere -maxdepth 1 -type 
 done
 
 # Process tests without QC (HofX + Observation error assignment)
-for file in `find ../../parm/jcb-gdas/observations/atmosphere -maxdepth 1 -type f`; do
+for file in `find ../../parm/jcb-gdas/observations/atmosphere -maxdepth 1 -type f -name '*.yaml.j2'`; do
    basefile=${file##*/}
    obtype="${basefile%_noqc.*}"
    ./run_ufo_hofx_test.sh -x -q $obtype > $WORKDIR/${obtype}_noqc.log 2> $WORKDIR/${obtype}_noqc.err
