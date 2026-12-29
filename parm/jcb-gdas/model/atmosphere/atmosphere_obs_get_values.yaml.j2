@@ -1,0 +1,6 @@
+{# Included at the end of each atmosphere observer. In 3D-FGAT, interpolate the backgrounds linearly #}
+{# in time to the obs times (as GSI does); without this, oops uses the background nearest in time. #}
+{% if atmosphere_fgat | default(false) %}
+  get values:
+    time interpolation: linear
+{% endif %}

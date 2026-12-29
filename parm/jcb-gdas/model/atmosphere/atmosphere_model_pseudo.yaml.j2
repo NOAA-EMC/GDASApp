@@ -1,3 +1,17 @@
+{% if atmosphere_fgat | default(false) %}
+name: PSEUDO
+filetype: cube sphere history
+provider: ufs
+filename is datetime templated: true
+datapath: {{ atmosphere_background_path }}
+filenames:
+- '%yyyy%mm%dd.%hh%MM%ss.gdas.csg_atm.nc'
+- '%yyyy%mm%dd.%hh%MM%ss.gdas.csg_sfc.nc'
+max allowable geometry difference: 1e-4
+tstep: {{ atmosphere_forecast_timestep }}
+state variables: {{ atmosphere_det_state_variables }}
+field io names: {{ atmosphere_background_field_io_names }}
+{% else %}
 name: PSEUDO
 datapath: {{ atmosphere_background_path}}
 filetype: fms restart
@@ -9,3 +23,4 @@ filename_sfcw: '%yyyy%mm%dd.%hh%MM%ss.fv_srf_wnd.res.nc'
 filename_cplr: '%yyyy%mm%dd.%hh%MM%ss.coupler.res'
 tstep: {{atmosphere_forecast_timestep}}
 field io names: {{ atmosphere_background_field_io_names }}
+{% endif %}
