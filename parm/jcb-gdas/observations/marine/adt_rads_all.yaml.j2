@@ -27,6 +27,22 @@
   obs error:
     covariance model: diagonal
   obs filters:
+  # Reject zero-filled padding records (lat = lon = ADT = 0). Some RADS files carry up to
+  # ~40% of them. Their sea-area fraction and SST are valid, so the domain checks below keep
+  # them, and they would bias the global ADT offset that ObsADT subtracts from every H(x).
+  - filter: BlackList
+    filter variables:
+    - name: absoluteDynamicTopography
+    where:
+    - variable: {name: MetaData/latitude}
+      minvalue: -1.0e-6
+      maxvalue: 1.0e-6
+    - variable: {name: MetaData/longitude}
+      minvalue: -1.0e-6
+      maxvalue: 1.0e-6
+    - variable: {name: ObsValue/absoluteDynamicTopography}
+      minvalue: -1.0e-6
+      maxvalue: 1.0e-6
   - filter: Domain Check
     where:
     - variable: {name: GeoVaLs/sea_area_fraction}

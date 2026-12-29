@@ -5,46 +5,71 @@
 #include <utility>
 #include <vector>
 
-#include "eckit/config/LocalConfiguration.h"
+#include "eckit/config/Configuration.h"
 
 #include "atlas/array.h"
 #include "atlas/field.h"
 #include "atlas/field/FieldSet.h"
+#include "atlas/functionspace.h"
 
 #include "oops/util/Logger.h"
 
-#include "soca/Increment/Increment.h"
-#include "soca/State/State.h"
-
-#include "../diagb/gdas_soca_diagb_utils.h"
-#include "../gdas_soca_utils.h"
-#include "gdas_incr_qc_utils.h"
+#include "gdas_marine_incr_qc_utils.h"
+#include "gdas_marine_mesh.h"
+#include "gdas_marine_ocean_utils.h"
 
 namespace gdasapp {
 namespace incrqc {
 
 /**
- * @brief Quality control for increments: ensures that the analysis (xb + dx) remains within physical bounds.
+ * @brief Sets the sea surface height increment to the steric height increment of the temperature
+ *        and salinity increments, from the UNESCO equation of state (no model linear variable change).
  *
- * @param xb The background state.
- * @param dx The increment to QC. Will be modified in place.
- * @param config The configuration containing bounds information.
+ * @param xbFs Background fields (sea_water_potential_temperature, sea_water_salinity,
+ *             sea_water_cell_thickness).
+ * @param dxFs Increment fields; sea_surface_height_above_geoid is overwritten.
  */
-inline void qcIncrement(const soca::State& xb,
-                 soca::Increment& dx,
-                 const eckit::Configuration& config,
-                 const soca::Geometry& geom) {
-  oops::Log::info() << "==========================================" << std::endl;
-  oops::Log::info() << "======      Quality control on increment" << std::endl;
+inline void stericHeightIncrementUNESCO(const atlas::FieldSet& xbFs, atlas::FieldSet& dxFs) {
+  const auto viewTempBkg = atlas::array::make_view<const double, 2>(
+                             xbFs["sea_water_potential_temperature"]);
+  const auto viewSaltBkg = atlas::array::make_view<const double, 2>(xbFs["sea_water_salinity"]);
+  const auto viewHocn = atlas::array::make_view<const double, 2>(xbFs["sea_water_cell_thickness"]);
+  const auto viewTempIncr = atlas::array::make_view<const double, 2>(
+                              dxFs["sea_water_potential_temperature"]);
+  const auto viewSaltIncr = atlas::array::make_view<const double, 2>(dxFs["sea_water_salinity"]);
+  auto viewSshIncr = atlas::array::make_view<double, 2>(dxFs["sea_surface_height_above_geoid"]);
 
-  // Replace the ssh increment with a steric height increment
-  eckit::LocalConfiguration lvcConfig(config, "steric increment");
-  gdasapp::utils::computeStericHeightIncrement(geom, dx, lvcConfig, xb, dx.variables());
+  const atlas::idx_t nlevels = viewTempIncr.shape(1);
+  std::vector<double> tempBkg(nlevels), saltBkg(nlevels), dTemp(nlevels), dSalt(nlevels),
+                      dz(nlevels);
+  for (atlas::idx_t jnode = 0; jnode < viewTempIncr.shape(0); ++jnode) {
+    for (atlas::idx_t level = 0; level < nlevels; ++level) {
+      tempBkg[level] = viewTempBkg(jnode, level);
+      saltBkg[level] = viewSaltBkg(jnode, level);
+      dTemp[level] = viewTempIncr(jnode, level);
+      dSalt[level] = viewSaltIncr(jnode, level);
+      dz[level] = viewHocn(jnode, level);
+    }
+    viewSshIncr(jnode, 0) = gdasapp::utils::computeStericHeightIncrement(tempBkg, saltBkg,
+                                                                         dTemp, dSalt, dz);
+  }
+  dxFs["sea_surface_height_above_geoid"].set_dirty(true);
+}
 
-  atlas::FieldSet xbFs, dxFs;
-  xb.toFieldSet(xbFs);
-  dx.toFieldSet(dxFs);
-
+/**
+ * @brief Quality control of the increment on field sets, once its sea surface height increment
+ *        holds the steric height increment: water column stability, steric height limit and the
+ *        analysis bounds. Model independent: only the geometry's node columns function space is used.
+ *
+ * @param xbFs The background fields. Halos are updated.
+ * @param dxFs The increment fields, modified in place.
+ * @param config The configuration containing bounds information.
+ * @param fspace The node columns function space of the geometry.
+ */
+inline void qcIncrementFields(atlas::FieldSet& xbFs,
+                              atlas::FieldSet& dxFs,
+                              const eckit::Configuration& config,
+                              const atlas::FunctionSpace& fspace) {
   // Compute ocean depth and bathymetry
   auto viewHocn = atlas::array::make_view<double, 2>(xbFs["sea_water_cell_thickness"]);
   atlas::array::ArrayT<double> depth(viewHocn.shape(0), viewHocn.shape(1));
@@ -54,7 +79,7 @@ inline void qcIncrement(const soca::State& xb,
   gdasapp::utils::computeDepthAndBathymetry(viewHocn, viewDepth, viewBathy);
 
   // Get ghost nodes and lon/lat coordinates
-  gdasapp::diagb::utils::MeshBundle meshConn = gdasapp::diagb::utils::buildMeshConnectivity(geom);
+  gdasapp::marine::MeshBundle meshConn = gdasapp::marine::buildMeshConnectivity(fspace);
   const auto & node2edge = meshConn.node2edge;
   const auto & edge2node = meshConn.edge2node;
   const auto ghostView = meshConn.ghostView;
@@ -111,13 +136,16 @@ inline void qcIncrement(const soca::State& xb,
   int niterations = config.getInt("increment stability iterations", 10);
   int nSmoothingIterations = config.getInt("increment smoothing iterations", 30);
   const double rhoMinGrad = config.getDouble("min stable density gradient", 1e-4);
+  // Skip the interfaces with a massless layer (otherwise only those between two massless layers
+  // are skipped, and the fill values of the layers below the bottom enter the stability check)
+  const bool skipMassless = config.getBool("skip massless interfaces", false);
 
   // Steric height increment and stability checks
   applyWaterColumnStabilityCheck(dxFs,
                                  viewTempBkg, viewSaltBkg,
                                  viewHocn, viewDepth, lonlat,
                                  niterations, rhoMinGrad, nSmoothingIterations,
-                                 viewBathy, meshConn);
+                                 viewBathy, meshConn, skipMassless);
 
   for (atlas::idx_t jnode = 0; jnode < viewTempIncr.shape(0); ++jnode) {
     // Skip ghost and land nodes
@@ -137,10 +165,7 @@ inline void qcIncrement(const soca::State& xb,
     field.set_dirty(true);
     meshConn.nodeColumns.haloExchange(field);
   }
-
-  dx.fromFieldSet(dxFs);
-  oops::Log::info() << "======      Finished quality control on increment" << std::endl;
-  }
+}
 
 }  // namespace incrqc
 }  // namespace gdasapp
