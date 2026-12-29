@@ -1,0 +1,10 @@
+{# The observations in atm_obs_list.yaml.j2 without the satellite radiances, ozone and GNSS-RO: #}
+{# conventional observations and satellite winds only. Used by global-workflow when NO_SATS is YES. #}
+{% set full_list %}{% include 'atm_obs_list.yaml.j2' %}{% endset %}
+observations:
+{% for line in full_list.splitlines() if line.startswith('- ') %}
+{% set ob = line[2:].strip() %}
+{% if not ob.startswith(('radiance_', 'gnssro', 'retrieval_ozone_')) %}
+- {{ ob }}
+{% endif %}
+{% endfor %}
