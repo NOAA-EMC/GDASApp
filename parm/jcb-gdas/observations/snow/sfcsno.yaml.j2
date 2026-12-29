@@ -3,13 +3,17 @@
   # Observation Space (I/O)
   # -----------------------
   obs space:
-    use data frame container: false
+    use data frame container: true
     name: {{observation_from_jcb}}
+{% if algorithm == "local_ensemble_da" %}
+    redistribution:
+      name: {{distribution_type}}
+      halo size: "{{halo_size}}"
+{% endif %}
     obsdatain:
       engine:
-        type: bufr
-        obsfile: "{{snow_obsdatain_path}}/{{snow_obsdatain_prefix}}{{observation_from_jcb}}{{snow_obsdatain_suffix}}"
-        mapping file: "{{snow_obsdatain_path}}/bufr_sfcsno_mapping.yaml"
+        type: H5File
+        obsfile: "{{snow_prepobs_path}}/{{snow_obsdatain_prefix}}{{observation_from_jcb}}.tm00.nc"
         missing file action: warn
       obsgrouping:
         group variables: [stationIdentification]
@@ -25,6 +29,14 @@
   obs operator:
     name: Identity
   #
+  # localization TODO: generalize this condioned on da algo
+  # ------------
+{% if algorithm == "local_ensemble_da" %}
+  obs localizations:
+  - localization method: {{localization_method}}
+    lengthscale: {{loc_length_scale}}
+    max nobs: {{max_nobs}}
+{% endif %}
 
   # Observation Filters (QC)
   # ------------------------
@@ -151,7 +163,7 @@
         flag: elevation_bkgdiff
         ignore: rejected observations
       - name: reject
-## obs error inflation for obs-model elevation difference 
+## obs error inflation for obs-model elevation difference
 {% filter indent(width=4) %}
 {% include 'station_obs_error_inflation.yaml.j2' %}
 {% endfilter %}
