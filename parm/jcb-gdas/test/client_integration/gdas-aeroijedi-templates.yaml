@@ -41,7 +41,7 @@ analysis_variables: [mass_fraction_of_sulfate_in_air, mass_fraction_of_hydrophob
 
 # Model things (i-jedi fv3 geometry)
 # ----------------------------------
-aeroijedi_ntiles: 6
+aero_ijedi_ntiles: 6
 aero_layout_x: 1
 aero_layout_y: 1
 aero_npx_ges: 49
@@ -98,7 +98,7 @@ aero_field_io_names_crtm:
 # Background
 aero_background_path: ./bkg
 aero_background_time_iso: '2024-01-31T21:00:00Z'
-aeroijedi_background_time_fv3: '20240131.210000'
+aero_ijedi_background_time_fv3: '20240131.210000'
 aero_cycle_time_iso: '2024-02-01T00:00:00Z'
 aero_cycle_time_fv3: '20240201.000000'
 aero_background_error_time_iso: '2024-02-01T06:00:00Z'
@@ -106,7 +106,7 @@ aero_background_error_time_fv3: '20240201.060000'
 
 # Forecasting (PseudoModel states start at window begin + tstep)
 aero_forecast_timestep: PT3H
-aeroijedi_pseudo_model_states:
+aero_ijedi_pseudo_model_states:
 - date: '2024-02-01T00:00:00Z'
   fv3time: '20240201.000000'
 - date: '2024-02-01T03:00:00Z'

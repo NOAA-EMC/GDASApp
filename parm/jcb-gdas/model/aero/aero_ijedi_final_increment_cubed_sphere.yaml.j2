@@ -10,7 +10,7 @@ geometry:
   npx: {{aero_npx_ges}}
   npy: {{aero_npy_ges}}
   npz: {{aero_npz_ges}}
-  ntiles: {{ aeroijedi_ntiles | default(6) }}
+  ntiles: {{ aero_ijedi_ntiles | default(6) }}
 variables: {{ aero_det_increment_variables }}
 times: ['{{ aero_cycle_time_iso }}']
 io:

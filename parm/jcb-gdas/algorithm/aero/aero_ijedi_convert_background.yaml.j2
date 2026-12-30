@@ -10,7 +10,7 @@ input geometry:
   npx: {{ aero_npx_ges }}
   npy: {{ aero_npy_ges }}
   npz: {{ aero_npz_ges }}
-  ntiles: {{ aeroijedi_ntiles | default(6) }}
+  ntiles: {{ aero_ijedi_ntiles | default(6) }}
 output geometry:
   geometry_type: fv3
   fms initialization:
@@ -23,7 +23,7 @@ output geometry:
   npx: {{ aero_npx_anl }}
   npy: {{ aero_npy_anl }}
   npz: {{ aero_npz_anl }}
-  ntiles: {{ aeroijedi_ntiles | default(6) }}
+  ntiles: {{ aero_ijedi_ntiles | default(6) }}
 states:
 - input:
     date: '{{ aero_background_error_time_iso }}'

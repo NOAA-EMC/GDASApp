@@ -10,7 +10,7 @@ geometry:
   npx: {{ aero_npx_anl }}
   npy: {{ aero_npy_anl }}
   npz: {{ aero_npz_anl }}
-  ntiles: {{ aeroijedi_ntiles | default(6) }}
+  ntiles: {{ aero_ijedi_ntiles | default(6) }}
 date: '{{ aero_background_error_time_iso }}'
 background:
   date: '{{ aero_background_error_time_iso }}'
@@ -57,7 +57,7 @@ climate background error:
     npx: {{ aero_npx_clim_b }}
     npy: {{ aero_npy_clim_b }}
     npz: {{ aero_npz_clim_b }}
-    ntiles: {{ aeroijedi_ntiles | default(6) }}
+    ntiles: {{ aero_ijedi_ntiles | default(6) }}
   climate background error stddev:
     io:
       filetype: fv3 restart

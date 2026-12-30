@@ -164,11 +164,11 @@ aero_forecast_timestep: "{{ BKG_TSTEP }}"
 # i-jedi only
 # -----------
 # i-jedi does not support datetime-templated fv3 restart filenames, so render them here
-aeroijedi_ntiles: 6
-aeroijedi_background_time_fv3: "{{ WINDOW_BEGIN | to_fv3time }}"
+aero_ijedi_ntiles: 6
+aero_ijedi_background_time_fv3: "{{ WINDOW_BEGIN | to_fv3time }}"
 
 # oops PseudoModel reads its first state after one step: skip the window-begin background
-aeroijedi_pseudo_model_states:
+aero_ijedi_pseudo_model_states:
 {% for bkg_time in (bkg_times | default([]))[1:] %}
 - date: "{{ bkg_time | to_isotime }}"
   fv3time: "{{ bkg_time | to_fv3time }}"
