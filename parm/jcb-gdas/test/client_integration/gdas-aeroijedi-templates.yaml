@@ -24,7 +24,7 @@ final_increment_to_latlon_file: aero_ijedi_final_increment_gaussian
 final_increment_file: aero_ijedi_final_increment_cubed_sphere
 model_file: aero_ijedi_model_pseudo
 initial_condition_file: aero_ijedi_background
-background_error_file: aeroi_jedi_background_error_static_diffusion
+background_error_file: aero_ijedi_background_error_static_diffusion
 
 
 # Global analysis things
