@@ -5,7 +5,7 @@
           - recipe name: RelativeHumidity_B
             clip relative humidity: false
           - recipe name: SaturationVaporPressure_B
-            use goff-gratch table: true
+            algorithm: goff-gratch table
         vader custom cookbook:
           relative_humidity:
           - RelativeHumidity_B
