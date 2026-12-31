@@ -1,3 +1,6 @@
+# Model interface: fv3-jedi (aero) or i-jedi (aero_ijedi)
+{% set _comp = 'aero_ijedi' if ( JEDI_AERO_INTERFACE | default('fv3jedi') | string | lower) in ['ijedi'] else 'aero' %}
+
 # Search path for model and obs for JCB
 # -------------------------------------
 algorithm_path: "{{PARMglobal}}/gdas/jcb-algorithms"
@@ -9,11 +12,17 @@ app_path_observation_chronicle: "{{PARMglobal}}/gdas/jcb-gdas/observation_chroni
 
 # Places where we deviate from the generic file name of a yaml
 # ------------------------------------------------------------
-final_increment_to_latlon_file: aero_final_increment_gaussian
-final_increment_file: aero_final_increment_cubed_sphere
-model_file: aero_model_pseudo
-initial_condition_file: aero_background  # Initial conditions for 4D apps is background
-background_error_file: "{{BERROR_YAML}}"
+aero_ijedi: {{ 'true' if _comp == 'aero_ijedi' else 'false' }}
+geometry_background_file: {{ _comp }}_geometry_background
+background_file: {{ _comp }}_background
+final_increment_to_latlon_file: {{ _comp }}_final_increment_gaussian
+final_increment_file: {{ _comp }}_final_increment_cubed_sphere
+model_file: {{ _comp }}_model_pseudo
+initial_condition_file: {{ _comp }}_background  # Initial conditions for 4D apps is background
+background_error_file: "{{ BERROR_YAML | replace('aero_', _comp ~ '_', 1) }}"
+{% if _comp == 'aero_ijedi' %}
+vader_custom_cookbook_file: aero_vader_custom_cookbook
+{% endif %}
 
 # Assimilation standard things (not prepended with model choice)
 # ----------------------------
@@ -150,6 +159,21 @@ aero_analysis_path: ./anl
 
 # Forecasting
 aero_forecast_timestep: "{{ BKG_TSTEP }}"
+
+{% if _comp == 'aero_ijedi' %}
+# i-jedi only
+# -----------
+# i-jedi does not support datetime-templated fv3 restart filenames, so render them here
+aero_ijedi_ntiles: 6
+aero_ijedi_background_time_fv3: "{{ WINDOW_BEGIN | to_fv3time }}"
+
+# oops PseudoModel reads its first state after one step: skip the window-begin background
+aero_ijedi_pseudo_model_states:
+{% for bkg_time in (bkg_times | default([]))[1:] %}
+- date: "{{ bkg_time | to_isotime }}"
+  fv3time: "{{ bkg_time | to_fv3time }}"
+{% endfor %}
+{% endif %}
 
 # Observation things
 # ------------------

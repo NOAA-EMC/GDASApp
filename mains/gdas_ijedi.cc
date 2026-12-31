@@ -13,6 +13,8 @@
 #include "ijedi/Applications/GeometryCache.h"
 #include "ijedi/Traits.h"
 
+#include "mist/base/Run.h"
+
 #include "oops/generic/instantiateModelFactory.h"
 #include "oops/runs/ConvertState.h"
 #include "oops/runs/HofX3D.h"
@@ -32,8 +34,8 @@
 
 int runApp(int argc, char **argv, const std::string appName)
 {
-  // Create the Run object
-  oops::Run run(argc, argv);
+  // Create the Run object; it also registers the i-jedi field metadata with mist
+  mist::Run<ijedi::Traits> run(argc, argv);
 
   // Application pointer
   std::unique_ptr<oops::Application> app;
