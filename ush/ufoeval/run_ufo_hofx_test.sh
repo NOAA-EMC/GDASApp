@@ -138,12 +138,17 @@ export gPDY=$(date +%Y%m%d -d "${PDY} ${cyc} - ${assim_freq} hours")
 export gcyc=$(date +%H -d "${PDY} ${cyc} - ${assim_freq} hours")
 export bPDY=$(date +%Y%m%d -d "${PDY} ${cyc} - ${half_assim_freq} hours")
 export bcyc=$(date +%H -d "${PDY} ${cyc} - ${half_assim_freq} hours")
+export ePDY=$(date +%Y%m%d -d "${PDY} ${cyc} + ${half_assim_freq} hours")
+export ecyc=$(date +%H -d "${PDY} ${cyc} + ${half_assim_freq} hours")
 export YYYY=${PDY:0:4}
 export MM=${PDY:4:2}
 export DD=${PDY:6:2}
 export bYYYY=${bPDY:0:4}
 export bMM=${bPDY:4:2}
 export bDD=${bPDY:6:2}
+export eYYYY=${ePDY:0:4}
+export eMM=${ePDY:4:2}
+export eDD=${ePDY:6:2}
 export CASE="C768"
 export CASE_ANL="C384"
 export LEVS="128"
@@ -210,6 +215,7 @@ initial_condition_file: background  # Initial conditions for 4D apps is backgrou
 # -------------------
 window_begin: "${bYYYY}-${bMM}-${bDD}T${bcyc}:00:00Z"
 window_length: "PT${assim_freq}H"
+window_end: "${eYYYY}-${eMM}-${eDD}T${ecyc}:00:00Z"
 bound_to_include: begin
 
 # Default background time is for 3D applications
